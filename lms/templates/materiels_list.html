@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>Liste des Matériels</title>
+  <style>
+    body{font-family:system-ui,Arial;padding:20px}
+    table{border-collapse:collapse;width:100%}
+    th,td{border:1px solid #ccc;padding:8px;text-align:left}
+    th{background:#f5f5f5}
+  </style>
+</head>
+<body>
+  <h1>Liste des Matériels</h1>
+
+  <p>Total: {{ items|length }}</p>
+
+  {% if items %}
+    <!-- إن كانت لديك حقول محددة في الموديل سيظهر بعضها هنا إن كانت الأسماء مطابقة -->
+    <table>
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Série</th>
+          <th>Type</th>
+          <th>Marque</th>
+          <th>Modèle</th>
+          <th>Site</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for it in items %}
+          <tr>
+            <td>{{ it.id }}</td>
+            <td>{{ it.serie }}</td>
+            <td>{{ it.type }}</td>
+            <td>{{ it.marque }}</td>
+            <td>{{ it.modele }}</td>
+            <td>{{ it.site }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p>Aucun matériel trouvé.</p>
+  {% endif %}
+
+  <p><a href="/">⬅ Retour à l’accueil</a></p>
+</body>
+</html>

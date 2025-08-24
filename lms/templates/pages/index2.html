@@ -1,0 +1,47 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block content %}
+<div class="crud">
+    <div class="head">
+        <h1>GESTION DES PERSONNES</h1>
+        <p>Systeme de Gestion du Parc Informatique</p>
+    </div>
+
+    <div class="inputs">
+        <input type="text" id="search" placeholder="Recherche" />
+
+        <input type="text" id="matricule" placeholder="Matricule">
+        <input type="text" id="nom" placeholder="Nom Complet">
+        <input type="email" id="email" placeholder="Email">
+        <input type="text" id="cin" placeholder="CIN">
+        <input type="number" id="telephone" placeholder="Téléphone">
+
+        <button id="submit">Créer</button>
+    </div>
+
+    <div id="DeleteAll"></div>
+
+    <div class="outputs">
+        <table>
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Nom</th>
+                    <th>Email</th>
+                    <th>Poste</th>
+                    <th>Téléphone</th>
+                    <th>Modifier</th>
+                    <th>Supprimer</th>
+                </tr>
+            </thead>
+            <tbody id="tbody"></tbody>
+        </table>
+        <p id="noResults" style="text-align:center; color:#a00; font-weight:bold;"></p>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'personnes.js' %}"></script>
+{% endblock %}

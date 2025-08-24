@@ -1,0 +1,51 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block content %}
+<div class="crud">
+    <!-- العنوان -->
+    <div class="head">
+        <h1>GESTION DES SITES GÉOGRAPHIQUES</h1>
+        <p>Système de Gestion du Parc Informatique</p>
+    </div>
+
+    <!-- حقول الإدخال -->
+    <div class="inputs">
+        <input type="text" id="search" placeholder="Recherche" />
+
+        <input type="text" id="site_number" placeholder="N° Site" />
+        <input type="text" id="site_name" placeholder="Nom du Site" />
+        <input type="text" id="site_address" placeholder="Adresse" />
+        <input type="number" id="site_phone" placeholder="Téléphone" />
+
+        <button id="submit">Create</button>
+    </div>
+
+    <!-- زر الحذف الكلي -->
+    <div id="DeleteAll"></div>
+
+    <!-- جدول العرض -->
+    <div class="outputs">
+        <table>
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>N° Site</th>
+                    <th>Nom du Site</th>
+                    <th>Adresse</th>
+                    <th>Téléphone</th>
+                    <th>Update</th>
+                    <th>Delete</th>
+                </tr>
+            </thead>
+            <tbody id="tbody"></tbody>
+        </table>
+
+        <p id="noResults" style="text-align: center; color: #9d1818; font-weight: bold;"></p>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'Sites.js' %}"></script>
+{% endblock %}

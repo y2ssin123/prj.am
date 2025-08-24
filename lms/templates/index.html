@@ -1,0 +1,1113 @@
+<!DOCTYPE html>
+<html lang="fr" dir="ltr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Gestion du Parc — Frontend (sans backend)</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js" defer></script>
+  <style>
+    :root{
+      --bg:#1f2937; --card:#374151; --text:#e5e7eb; --muted:#9ca3af;
+      --accent:#f59e0b; --danger:#d13535; --danger-hover:#ea4a4a;
+      --dark:#000; --dark-hover:#222;
+    }
+    *{box-sizing:border-box}
+    body{margin:0; padding:24px; background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial}
+    .container{max-width:1200px; margin:auto}
+    .header{display:flex; gap:12px; align-items:center; justify-content:space-between; flex-wrap:wrap; margin-bottom:12px}
+    h1{margin:0; font-size:22px}
+    .subtitle{color:var(--muted); font-size:14px}
+
+    /* Tabs */
+    .tabs{display:flex; gap:8px; flex-wrap:wrap; margin:12px 0}
+    .tab{background:#2b3442; color:#fff; border:none; padding:8px 14px; border-radius:12px; cursor:pointer}
+    .tab.active{background:var(--accent); color:#111}
+    .panel{display:none}
+    .panel.active{display:block}
+
+    /* Toolbar */
+    .toolbar{display:flex; gap:12px; align-items:center; justify-content:space-between; flex-wrap:wrap; margin:12px 0}
+    .search{flex:1; min-width:220px; background:#2b3442; color:#fff; border:none; padding:10px 12px; border-radius:10px; outline:none}
+    .right{display:flex; gap:10px; align-items:center; flex-wrap:wrap}
+    .badge{background:#2b3442; padding:6px 10px; border-radius:12px; min-width:42px; text-align:center}
+    .btn{border:none; border-radius:10px; padding:8px 12px; cursor:pointer}
+    .btn-danger{background:var(--danger); color:#fff}
+    .btn-danger:hover{background:var(--danger-hover)}
+    .btn-dark{background:var(--dark); color:#fff}
+    .btn-dark:hover{background:var(--dark-hover)}
+    .filters-toggle{background:#2b3442; color:#fff; border:none; padding:8px 12px; border-radius:10px; cursor:pointer}
+
+    /* Card + Table */
+    .card{background:var(--card); padding:16px; border-radius:12px; box-shadow:0 6px 16px rgba(0,0,0,.15)}
+    table{width:100%; border-collapse:collapse}
+    thead th{position:sticky; top:0; background:#303949; z-index:1; padding:10px; text-align:center}
+    tbody td{padding:10px; border-top:1px solid #4b5563; text-align:center}
+    tbody tr:nth-child(odd){background:#333c4c}
+    tbody tr:nth-child(even){background:#3a4353}
+    .actions{display:flex; gap:8px; justify-content:center; flex-wrap:wrap}
+    .no-results{margin-top:8px; padding:10px 12px; border-radius:10px; background:#2b3442; color:#fff; text-align:center; font-weight:600; display:none}
+    .muted{color:var(--muted)}
+
+    /* Filters */
+    .filters{display:none; margin-bottom:10px}
+    .filters.open{display:block}
+    .filters .grid{display:grid; gap:10px; grid-template-columns:repeat(4,1fr)}
+    .chip-row{display:flex; gap:8px; flex-wrap:wrap}
+    .chip{display:inline-flex; align-items:center; gap:6px; background:#2b3442; padding:6px 10px; border-radius:999px; font-size:14px}
+    .filters input[type="text"], .filters input[type="date"], .filters select{
+      width:100%; background:#2b3442; color:#fff; border:none; padding:8px 10px; border-radius:10px; outline:none
+    }
+
+    /* Drawer */
+    .drawer-backdrop{ position:fixed; inset:0; background:rgba(0,0,0,.5); display:none; align-items:stretch; justify-content:flex-end; z-index:1000; }
+    .drawer-backdrop.open{display:flex}
+    .drawer{ width:420px; max-width:90vw; height:100%; background:#2b3442; color:#fff; padding:16px; overflow:auto; box-shadow:-6px 0 18px rgba(0,0,0,.25) }
+    .drawer h3{margin:0 0 10px}
+    .drawer .grid{display:grid; gap:10px; grid-template-columns:1fr}
+    .drawer input, .drawer select{ width:100%; background:#1f2733; color:#fff; border:none; padding:10px 12px; border-radius:10px; outline:none }
+    .drawer .row-actions{display:flex; gap:10px; justify-content:flex-start; margin-top:10px}
+
+    /* KPI cards (Analyse) */
+    .kpis{display:grid; gap:12px; grid-template-columns:repeat(4,1fr); margin-bottom:12px}
+    .kpi{background:#2b3442; padding:12px; border-radius:12px; text-align:center}
+    .kpi .v{font-size:22px; font-weight:700}
+    .kpi .l{color:var(--muted); font-size:12px}
+
+    /* Responsive */
+    @media (max-width: 900px){ .filters .grid{grid-template-columns:repeat(2,1fr)} .kpis{grid-template-columns:repeat(2,1fr)} }
+    @media (max-width: 760px){
+      table thead{display:none}
+      table, tbody, tr, td{display:block; width:100%}
+      tbody tr{margin-bottom:10px; border-radius:10px; overflow:hidden}
+      tbody td{display:flex; justify-content:space-between; gap:10px; padding:10px 12px; text-align:start}
+      tbody td::before{content:attr(data-label); color:var(--muted); font-weight:600}
+      .actions{justify-content:flex-start}
+      .filters .grid{grid-template-columns:1fr}
+      .kpis{grid-template-columns:1fr}
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>Gestion du Parc</h1>
+      <div class="subtitle">Frontend unique — Sites / Personnes / Matériels / Analyse (sans backend)</div>
+    </div>
+
+    <div class="tabs">
+      <button class="tab active" data-tab="sites">Sites</button>
+      <button class="tab" data-tab="personnes">Personnes</button>
+      <button class="tab" data-tab="materiels">Matériels</button>
+      <button class="tab" data-tab="analyse">Analyse</button>
+    </div>
+
+    <!-- ===================== Sites ===================== -->
+    <section id="panel-sites" class="panel active">
+      <div class="toolbar">
+        <input id="search-sites" class="search" type="text" placeholder="Rechercher dans les sites…">
+        <div class="right">
+          <span id="count-sites" class="badge"></span>
+          <button id="btn-sites-create"  class="btn btn-dark" type="button">Créer</button>
+          <button id="btn-sites-filters" class="filters-toggle" type="button">Filtres</button>
+          <button id="btn-sites-export"  class="btn btn-dark" type="button">Exporter CSV</button>
+          <button id="btn-sites-delall"  class="btn btn-danger" type="button">Tout supprimer</button>
+          <button class="btn btn-dark" onclick="resetSearch('sites')" type="button">Réinitialiser</button>
+        </div>
+      </div>
+      <div id="no-sites" class="no-results">Aucun résultat</div>
+
+      <div id="filters-sites" class="filters card">
+        <div class="grid">
+          <div>
+            <div class="muted" style="margin-bottom:6px">Site (n°/nom)</div>
+            <input type="text" id="flt-sites-key" list="dl-sites-key" placeholder="S-101 ou Siège Rabat">
+            <datalist id="dl-sites-key"></datalist>
+          </div>
+          <div>
+            <div class="muted" style="margin-bottom:6px">Adresse</div>
+            <input type="text" id="flt-sites-addr" placeholder="Partie de l’adresse">
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <table id="table-sites">
+          <thead>
+            <tr><th>#</th><th>N° Site</th><th>Nom du Site</th><th>Adresse</th><th>Téléphone</th><th>Actions</th></tr>
+          </thead>
+          <tbody>
+            <tr data-site-number="S-101" data-site-name="Siège Rabat" data-adresse="Av. Hassan II">
+              <td data-label="#">1</td>
+              <td data-label="N° Site"     class="s-num">S-101</td>
+              <td data-label="Nom du Site" class="s-name">Siège Rabat</td>
+              <td data-label="Adresse"     class="s-addr">Av. Hassan II</td>
+              <td data-label="Téléphone"   class="s-phone">0537 000 000</td>
+              <td data-label="Actions" class="actions">
+                <button class="btn btn-danger btn-site-del"  type="button">Supprimer</button>
+                <button class="btn btn-danger btn-site-edit" type="button">Modifier</button>
+              </td>
+            </tr>
+            <tr data-site-number="S-205" data-site-name="Agence Casa" data-adresse="Bd. Zerktouni">
+              <td data-label="#">2</td>
+              <td data-label="N° Site"     class="s-num">S-205</td>
+              <td data-label="Nom du Site" class="s-name">Agence Casa</td>
+              <td data-label="Adresse"     class="s-addr">Bd. Zerktouni</td>
+              <td data-label="Téléphone"   class="s-phone">0522 111 111</td>
+              <td data-label="Actions" class="actions">
+                <button class="btn btn-danger btn-site-del"  type="button">Supprimer</button>
+                <button class="btn btn-danger btn-site-edit" type="button">Modifier</button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ===================== Personnes ===================== -->
+    <section id="panel-personnes" class="panel">
+      <div class="toolbar">
+        <input id="search-personnes" class="search" type="text" placeholder="Rechercher dans les personnes…">
+        <div class="right">
+          <span id="count-personnes" class="badge"></span>
+          <button id="btn-pers-create"  class="btn btn-dark" type="button">Créer</button>
+          <button id="btn-pers-filters" class="filters-toggle" type="button">Filtres</button>
+          <button id="btn-pers-export"  class="btn btn-dark" type="button">Exporter CSV</button>
+          <button id="btn-pers-delall"  class="btn btn-danger" type="button">Tout supprimer</button>
+          <button class="btn btn-dark" onclick="resetSearch('personnes')" type="button">Réinitialiser</button>
+        </div>
+      </div>
+      <div id="no-personnes" class="no-results">Aucun résultat</div>
+
+      <div id="filters-personnes" class="filters card">
+        <div class="grid">
+          <div>
+            <div class="muted" style="margin-bottom:6px">Matricule</div>
+            <input type="text" id="flt-pers-mat" list="dl-pers-mat" placeholder="P-001">
+            <datalist id="dl-pers-mat"></datalist>
+          </div>
+          <div>
+            <div class="muted" style="margin-bottom:6px">Nom</div>
+            <input type="text" id="flt-pers-nom" list="dl-pers-nom" placeholder="Nom">
+            <datalist id="dl-pers-nom"></datalist>
+          </div>
+          <div>
+            <div class="muted" style="margin-bottom:6px">CIN</div>
+            <input type="text" id="flt-pers-cin" placeholder="AB12345">
+          </div>
+          <div>
+            <div class="muted" style="margin-bottom:6px">Email</div>
+            <input type="text" id="flt-pers-email" placeholder="exemple@mail.com">
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <table id="table-personnes">
+          <thead>
+            <tr><th>#</th><th>Matricule</th><th>Nom</th><th>Email</th><th>CIN</th><th>Téléphone</th><th>Actions</th></tr>
+          </thead>
+          <tbody>
+            <tr data-matricule="P-001" data-nom="Amina L." data-cin="AB12345" data-email="amina@example.com">
+              <td data-label="#">1</td>
+              <td data-label="Matricule" class="p-mat">P-001</td>
+              <td data-label="Nom"       class="p-nom">Amina L.</td>
+              <td data-label="Email"     class="p-email">amina@example.com</td>
+              <td data-label="CIN"       class="p-cin">AB12345</td>
+              <td data-label="Téléphone" class="p-phone">0600 123 456</td>
+              <td data-label="Actions" class="actions">
+                <button class="btn btn-danger btn-pers-del"  type="button">Supprimer</button>
+                <button class="btn btn-danger btn-pers-edit" type="button">Modifier</button>
+              </td>
+            </tr>
+            <tr data-matricule="P-007" data-nom="Yassin C." data-cin="CD67890" data-email="yassin@example.com">
+              <td data-label="#">2</td>
+              <td data-label="Matricule" class="p-mat">P-007</td>
+              <td data-label="Nom"       class="p-nom">Yassin C.</td>
+              <td data-label="Email"     class="p-email">yassin@example.com</td>
+              <td data-label="CIN"       class="p-cin">CD67890</td>
+              <td data-label="Téléphone" class="p-phone">0611 222 333</td>
+              <td data-label="Actions" class="actions">
+                <button class="btn btn-danger btn-pers-del"  type="button">Supprimer</button>
+                <button class="btn btn-danger btn-pers-edit" type="button">Modifier</button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ===================== Matériels ===================== -->
+    <section id="panel-materiels" class="panel">
+      <div class="toolbar">
+        <input id="search-materiels" class="search" type="text" placeholder="Rechercher dans les matériels…">
+        <div class="right">
+          <span id="count-materiels" class="badge"></span>
+          <button id="btn-mat-create"  class="btn btn-dark" type="button">Créer</button>
+          <button id="btn-mat-filters" class="filters-toggle" type="button">Filtres</button>
+          <button id="btn-mat-export"  class="btn btn-dark" type="button">Exporter CSV</button>
+          <button id="btn-mat-delall"  class="btn btn-danger" type="button">Tout supprimer</button>
+          <button class="btn btn-dark" onclick="resetSearch('materiels')" type="button">Réinitialiser</button>
+        </div>
+      </div>
+      <div id="no-materiels" class="no-results">Aucun résultat</div>
+
+      <div id="filters-mat" class="filters card">
+        <div class="grid">
+          <div>
+            <div class="muted" style="margin-bottom:6px">Type</div>
+            <div class="chip-row">
+              <label class="chip"><input type="checkbox" class="mat-type" value="pc"> PC</label>
+              <label class="chip"><input type="checkbox" class="mat-type" value="clavier"> Clavier</label>
+              <label class="chip"><input type="checkbox" class="mat-type" value="souris"> Souris</label>
+              <label class="chip"><input type="checkbox" class="mat-type" value="ecran"> Écran</label>
+              <label class="chip"><input type="checkbox" class="mat-type" value="imprimante"> Imprimante</label>
+            </div>
+          </div>
+          <div>
+            <div class="muted" style="margin-bottom:6px">Site</div>
+            <input type="text" id="flt-mat-site" list="dl-mat-sites" placeholder="Nom ou N° Site">
+            <datalist id="dl-mat-sites"></datalist>
+          </div>
+          <div>
+            <div class="muted" style="margin-bottom:6px">Marque</div>
+            <input type="text" id="flt-mat-marque" list="dl-mat-marques" placeholder="Marque">
+            <datalist id="dl-mat-marques"></datalist>
+          </div>
+          <div>
+            <div class="muted" style="margin-bottom:6px">Date d’achat (De/À)</div>
+            <div style="display:flex; gap:8px">
+              <input type="date" id="flt-mat-from" style="flex:1">
+              <input type="date" id="flt-mat-to"   style="flex:1">
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <table id="table-materiels">
+          <thead>
+            <tr>
+              <th>#</th><th>N° Série</th><th>Type</th><th>Marque</th><th>Modèle</th>
+              <th>Date d’achat</th><th>N° inventaire</th><th>Garantie</th><th>Ancienneté</th>
+              <th>Nom</th><th>Matricule</th><th>N° Site</th><th>Nom du Site</th><th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr data-type="pc" data-site-number="S-101" data-site-name="Siège Rabat" data-marque="dell" data-date="2023-03-15">
+              <td data-label="#">1</td>
+              <td data-label="N° Série"      class="m-serie">SN-10001</td>
+              <td data-label="Type"          class="m-type">PC</td>
+              <td data-label="Marque"        class="m-marque">Dell</td>
+              <td data-label="Modèle"        class="m-model">Latitude 5420</td>
+              <td data-label="Date d’achat"  class="m-date">2023-03-15</td>
+              <td data-label="N° inventaire" class="m-inv">INV-9001</td>
+              <td data-label="Garantie"      class="m-gar">12m</td>
+              <td data-label="Ancienneté"    class="m-anc">1 an</td>
+              <td data-label="Nom"           class="m-nom">Amina L.</td>
+              <td data-label="Matricule"     class="m-mat">P-001</td>
+              <td data-label="N° Site"       class="m-snum">S-101</td>
+              <td data-label="Nom du Site"   class="m-sname">Siège Rabat</td>
+              <td data-label="Actions" class="actions">
+                <button class="btn btn-danger btn-mat-del"  type="button">Supprimer</button>
+                <button class="btn btn-danger btn-mat-edit" type="button">Modifier</button>
+              </td>
+            </tr>
+            <tr data-type="ecran" data-site-number="S-205" data-site-name="Agence Casa" data-marque="lg" data-date="2024-11-10">
+              <td data-label="#">2</td>
+              <td class="m-serie">SN-20002</td>
+              <td class="m-type">Écran</td>
+              <td class="m-marque">LG</td>
+              <td class="m-model">24MK600</td>
+              <td class="m-date">2024-11-10</td>
+              <td class="m-inv">INV-9102</td>
+              <td class="m-gar">24m</td>
+              <td class="m-anc">0 an</td>
+              <td class="m-nom">Yassin C.</td>
+              <td class="m-mat">P-007</td>
+              <td class="m-snum">S-205</td>
+              <td class="m-sname">Agence Casa</td>
+              <td class="actions">
+                <button class="btn btn-danger btn-mat-del"  type="button">Supprimer</button>
+                <button class="btn btn-danger btn-mat-edit" type="button">Modifier</button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ===================== Analyse (KPI + Graphiques) ===================== -->
+    <section id="panel-analyse" class="panel">
+      <div class="card">
+        <div class="kpis">
+          <div class="kpi"><div class="v" id="kpi-total">0</div><div class="l">Matériels (filtrés)</div></div>
+          <div class="kpi"><div class="v" id="kpi-types">-</div><div class="l">Types distincts</div></div>
+          <div class="kpi"><div class="v" id="kpi-age-moyen">-</div><div class="l">Âge moyen (ans)</div></div>
+          <div class="kpi"><div class="v" id="kpi-top-marque">-</div><div class="l">Top Marque</div></div>
+        </div>
+        <p class="subtitle">Les indicateurs et graphiques ci-dessous se basent sur les lignes <b>visibles</b> du tableau “Matériels” (donc ils respectent la recherche et les filtres).</p>
+      </div>
+
+      <div class="card" style="margin-top:12px">
+        <h3 style="margin:0 0 8px">Répartition par type</h3>
+        <canvas id="chart-types" height="140"></canvas>
+      </div>
+
+      <div class="card" style="margin-top:12px">
+        <h3 style="margin:0 0 8px">Top 5 Marques</h3>
+        <canvas id="chart-marques" height="140"></canvas>
+      </div>
+
+      <div class="card" style="margin-top:12px">
+        <h3 style="margin:0 0 8px">Top 5 Sites</h3>
+        <canvas id="chart-sites" height="140"></canvas>
+      </div>
+
+      <div class="card" style="margin-top:12px">
+        <h3 style="margin:0 0 8px">Achats par mois (12 derniers mois)</h3>
+        <canvas id="chart-mois" height="140"></canvas>
+      </div>
+    </section>
+  </div>
+
+  <!-- Drawers -->
+  <!-- Sites Drawer -->
+  <div id="drawer-sites" class="drawer-backdrop" aria-hidden="true">
+    <div class="drawer" role="dialog" aria-modal="true">
+      <h3 id="dr-sites-title">Ajouter un site</h3>
+      <div class="grid">
+        <input type="text" id="dr-sites-num"   placeholder="N° Site *" required>
+        <input type="text" id="dr-sites-name"  placeholder="Nom du Site *" required>
+        <input type="text" id="dr-sites-addr"  placeholder="Adresse">
+        <input type="text" id="dr-sites-phone" placeholder="Téléphone">
+      </div>
+      <div class="row-actions">
+        <button id="dr-sites-save"   class="btn btn-dark"  type="button">Enregistrer</button>
+        <button id="dr-sites-cancel" class="btn btn-danger" type="button">Annuler</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Personnes Drawer -->
+  <div id="drawer-pers" class="drawer-backdrop" aria-hidden="true">
+    <div class="drawer" role="dialog" aria-modal="true">
+      <h3 id="dr-pers-title">Ajouter une personne</h3>
+      <div class="grid">
+        <input type="text"  id="dr-pers-mat"   placeholder="Matricule *" required>
+        <input type="text"  id="dr-pers-nom"   placeholder="Nom *" required>
+        <input type="email" id="dr-pers-email" placeholder="Email">
+        <input type="text"  id="dr-pers-cin"   placeholder="CIN">
+        <input type="text"  id="dr-pers-phone" placeholder="Téléphone">
+      </div>
+      <div class="row-actions">
+        <button id="dr-pers-save"   class="btn btn-dark"  type="button">Enregistrer</button>
+        <button id="dr-pers-cancel" class="btn btn-danger" type="button">Annuler</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Matériels Drawer -->
+  <div id="drawer-mat" class="drawer-backdrop" aria-hidden="true">
+    <div class="drawer" role="dialog" aria-modal="true">
+      <h3 id="dr-mat-title">Ajouter un matériel</h3>
+      <div class="grid">
+        <input type="text" id="dr-mat-serie" placeholder="N° Série *" required>
+        <select id="dr-mat-type" required>
+          <option value="" disabled selected hidden>Type *</option>
+          <option value="pc">PC</option>
+          <option value="clavier">Clavier</option>
+          <option value="souris">Souris</option>
+          <option value="ecran">Écran</option>
+          <option value="imprimante">Imprimante</option>
+        </select>
+        <input type="text" id="dr-mat-marque" placeholder="Marque *" required>
+        <input type="text" id="dr-mat-model"  placeholder="Modèle *" required>
+        <input type="date" id="dr-mat-date"   required>
+        <input type="text" id="dr-mat-inv"    placeholder="N° inventaire *" required>
+        <input type="text" id="dr-mat-gar"    placeholder="Garantie (optionnel)">
+        <input type="text" id="dr-mat-anc"    placeholder="Ancienneté (auto)" readonly>
+        <input type="text" id="dr-mat-nom"    placeholder="Nom (optionnel)">
+        <input type="text" id="dr-mat-mat"    placeholder="Matricule (optionnel)">
+        <input type="text" id="dr-mat-snum"   placeholder="N° Site (optionnel)">
+        <input type="text" id="dr-mat-sname"  placeholder="Nom du Site (optionnel)">
+      </div>
+      <div class="row-actions">
+        <button id="dr-mat-save"   class="btn btn-dark"  type="button">Enregistrer</button>
+        <button id="dr-mat-cancel" class="btn btn-danger" type="button">Annuler</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /* ===================== Tabs ===================== */
+    document.querySelectorAll('.tab').forEach(btn=>{
+      btn.addEventListener('click', ()=>{
+        document.querySelectorAll('.tab').forEach(b=>b.classList.remove('active'));
+        btn.classList.add('active');
+        const target = btn.dataset.tab;
+        document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active'));
+        document.getElementById('panel-'+target).classList.add('active');
+        updateCounts();
+        if(target==='analyse'){ updateAnalytics(); }
+      });
+    });
+
+    function updateCounts(){
+      updateSitesCount();
+      updatePersCount();
+      updateMatCount();
+    }
+
+    /* ===================== Helpers ===================== */
+    const norm = s => (s||'').toString().toLowerCase().trim();
+    const parseISO = d => { const t=Date.parse(d); return isNaN(t)?null:new Date(t); };
+    function csvEscape(v){ if(v==null) return ''; v=String(v).replace(/\r\n/g,'\n').replace(/\r/g,'\n'); return /[",\n]/.test(v)?`"${v.replace(/"/g,'""')}"`:v; }
+    function reindexRows(tbody){ [...tbody.querySelectorAll('tr')].forEach((tr,i)=>{ const first=tr.querySelector('td[data-label="#"]'); if(first) first.textContent=(i+1); }); }
+    function downloadCSV(filename, headers, rows){
+      const csv=[headers, ...rows].map(r=>r.map(csvEscape).join(',')).join('\n');
+      const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'}); const url=URL.createObjectURL(blob);
+      const a=document.createElement('a'); a.href=url; a.download=filename; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+    }
+    function displayType(code){ const map={pc:'PC', clavier:'Clavier', souris:'Souris', ecran:'Écran', imprimante:'Imprimante'}; return map[String(code||'').toLowerCase()]||code||'—'; }
+
+    /* ===================== Sites ===================== */
+    const tblS=document.getElementById('table-sites');
+    const bodyS=tblS.querySelector('tbody');
+    const searchS=document.getElementById('search-sites');
+    const countS=document.getElementById('count-sites');
+    const noS=document.getElementById('no-sites');
+    const btnSitesFilters=document.getElementById('btn-sites-filters');
+    const filtersS=document.getElementById('filters-sites');
+    const btnSitesExport=document.getElementById('btn-sites-export');
+    const btnSitesDelAll=document.getElementById('btn-sites-delall');
+    const btnSitesCreate=document.getElementById('btn-sites-create');
+    const fltSitesKey=document.getElementById('flt-sites-key');
+    const fltSitesAddr=document.getElementById('flt-sites-addr');
+    const dlSitesKey=document.getElementById('dl-sites-key');
+
+    btnSitesFilters.addEventListener('click', ()=>filtersS.classList.toggle('open'));
+
+    function buildSitesSuggestions(){
+      const setK=new Set();
+      bodyS.querySelectorAll('tr').forEach(tr=>{
+        const num=tr.getAttribute('data-site-number')||'';
+        const name=tr.getAttribute('data-site-name')||'';
+        if(num) setK.add(num); if(name) setK.add(name);
+      });
+      dlSitesKey.innerHTML=[...setK].sort().map(v=>`<option value="${v}"></option>`).join('');
+    }
+    buildSitesSuggestions();
+
+    function rowMatchesSites(tr){
+      const q=norm(searchS.value);
+      if(q && !norm(tr.innerText).includes(q)) return false;
+      const key=norm(fltSitesKey.value);
+      if(key){
+        const num=norm(tr.getAttribute('data-site-number'));
+        const name=norm(tr.getAttribute('data-site-name'));
+        if(!(num.includes(key)||name.includes(key))) return false;
+      }
+      const addr=norm(fltSitesAddr.value);
+      if(addr){
+        const a=norm(tr.getAttribute('data-adresse')||tr.querySelector('.s-addr')?.textContent);
+        if(!a.includes(addr)) return false;
+      }
+      return true;
+    }
+    function visibleSiteRows(){ return [...bodyS.querySelectorAll('tr')].filter(tr=>tr.style.display!=='none'); }
+    function applySitesFilter(){
+      let visible=0;
+      bodyS.querySelectorAll('tr').forEach(tr=>{
+        const show=rowMatchesSites(tr);
+        tr.style.display=show?'':'none';
+        if(show) visible++;
+      });
+      noS.style.display=(visible===0)?'block':'none';
+      updateSitesCount();
+    }
+    function updateSitesCount(){
+      const vis=visibleSiteRows().length;
+      countS.textContent=vis?`(${vis})`:'';
+      btnSitesDelAll.textContent=vis?`Tout supprimer (${vis})`:'Tout supprimer';
+    }
+    searchS.addEventListener('input', applySitesFilter);
+    [fltSitesKey, fltSitesAddr].forEach(el=>el.addEventListener('input', applySitesFilter));
+    applySitesFilter();
+
+    btnSitesExport.addEventListener('click', ()=>{
+      const vis=visibleSiteRows(); if(!vis.length){ alert('Aucune ligne à exporter'); return; }
+      const headers=[...tblS.querySelectorAll('thead th')].map(th=>th.textContent.trim()); headers.pop();
+      const rows=vis.map(tr=>{ const tds=[...tr.querySelectorAll('td')].map(td=>td.textContent.trim()); tds.pop(); return tds; });
+      downloadCSV('sites_filtrés.csv', headers, rows);
+    });
+    btnSitesDelAll.addEventListener('click', ()=>{
+      const vis=visibleSiteRows(); if(!vis.length) return;
+      if(!confirm(`Supprimer ${vis.length} site(s) filtré(s) ?`)) return;
+      vis.forEach(tr=>tr.remove()); reindexRows(bodyS); applySitesFilter(); buildSitesSuggestions();
+    });
+
+    const drS=document.getElementById('drawer-sites');
+    const drS_title=document.getElementById('dr-sites-title');
+    const drS_num=document.getElementById('dr-sites-num');
+    const drS_name=document.getElementById('dr-sites-name');
+    const drS_addr=document.getElementById('dr-sites-addr');
+    const drS_phone=document.getElementById('dr-sites-phone');
+    const drS_save=document.getElementById('dr-sites-save');
+    const drS_cancel=document.getElementById('dr-sites-cancel');
+    let modeSite='create', rowSite=null;
+
+    function openSitesDrawer(mode,tr=null){
+      modeSite=mode; rowSite=tr;
+      drS_title.textContent=(mode==='create')?'Ajouter un site':'Modifier un site';
+      if(mode==='update' && tr){
+        drS_num.value=tr.querySelector('.s-num').textContent.trim();
+        drS_name.value=tr.querySelector('.s-name').textContent.trim();
+        drS_addr.value=tr.querySelector('.s-addr').textContent.trim();
+        drS_phone.value=tr.querySelector('.s-phone').textContent.trim();
+      }else{
+        [drS_num,drS_name,drS_addr,drS_phone].forEach(i=>i.value='');
+      }
+      drS.classList.add('open'); drS_num.focus();
+    }
+    function closeSitesDrawer(){ drS.classList.remove('open'); rowSite=null; }
+
+    btnSitesCreate.addEventListener('click', ()=>openSitesDrawer('create'));
+    drS_cancel.addEventListener('click', closeSitesDrawer);
+    drS.addEventListener('click', (e)=>{ if(e.target===drS) closeSitesDrawer(); });
+
+    bodyS.addEventListener('click', (e)=>{
+      const tr=e.target.closest('tr'); if(!tr) return;
+      if(e.target.classList.contains('btn-site-edit')) openSitesDrawer('update',tr);
+      if(e.target.classList.contains('btn-site-del')){ tr.remove(); reindexRows(bodyS); applySitesFilter(); buildSitesSuggestions(); updateAnalytics(); }
+    });
+
+    drS_save.addEventListener('click', ()=>{
+      if(!drS_num.value.trim()||!drS_name.value.trim()){ alert('Champs * obligatoires'); return; }
+      if(modeSite==='create'){
+        const tr=document.createElement('tr');
+        tr.setAttribute('data-site-number', drS_num.value.trim());
+        tr.setAttribute('data-site-name', drS_name.value.trim());
+        tr.setAttribute('data-adresse', drS_addr.value.trim());
+        const idx=bodyS.querySelectorAll('tr').length+1;
+        tr.innerHTML=`
+          <td data-label="#">${idx}</td>
+          <td class="s-num">${drS_num.value.trim()}</td>
+          <td class="s-name">${drS_name.value.trim()}</td>
+          <td class="s-addr">${drS_addr.value.trim()||'—'}</td>
+          <td class="s-phone">${drS_phone.value.trim()||'—'}</td>
+          <td class="actions">
+            <button class="btn btn-danger btn-site-del"  type="button">Supprimer</button>
+            <button class="btn btn-danger btn-site-edit" type="button">Modifier</button>
+          </td>`;
+        bodyS.appendChild(tr);
+      }else if(modeSite==='update' && rowSite){
+        rowSite.setAttribute('data-site-number', drS_num.value.trim());
+        rowSite.setAttribute('data-site-name', drS_name.value.trim());
+        rowSite.setAttribute('data-adresse', drS_addr.value.trim());
+        rowSite.querySelector('.s-num').textContent=drS_num.value.trim();
+        rowSite.querySelector('.s-name').textContent=drS_name.value.trim();
+        rowSite.querySelector('.s-addr').textContent=drS_addr.value.trim()||'—';
+        rowSite.querySelector('.s-phone').textContent=drS_phone.value.trim()||'—';
+      }
+      closeSitesDrawer(); applySitesFilter(); buildSitesSuggestions();
+    });
+
+    /* ===================== Personnes ===================== */
+    const tblP=document.getElementById('table-personnes');
+    const bodyP=tblP.querySelector('tbody');
+    const searchP=document.getElementById('search-personnes');
+    const countP=document.getElementById('count-personnes');
+    const noP=document.getElementById('no-personnes');
+    const btnPersFilters=document.getElementById('btn-pers-filters');
+    const filtersP=document.getElementById('filters-personnes');
+    const btnPersExport=document.getElementById('btn-pers-export');
+    const btnPersDelAll=document.getElementById('btn-pers-delall');
+    const btnPersCreate=document.getElementById('btn-pers-create');
+
+    const fltPMat=document.getElementById('flt-pers-mat');
+    const fltPNom=document.getElementById('flt-pers-nom');
+    const fltPCin=document.getElementById('flt-pers-cin');
+    const fltPEmail=document.getElementById('flt-pers-email');
+    const dlPMat=document.getElementById('dl-pers-mat');
+    const dlPNom=document.getElementById('dl-pers-nom');
+
+    btnPersFilters.addEventListener('click', ()=>filtersP.classList.toggle('open'));
+
+    function buildPersSuggestions(){
+      const setM=new Set(), setN=new Set();
+      bodyP.querySelectorAll('tr').forEach(tr=>{
+        const m=tr.getAttribute('data-matricule')||''; if(m) setM.add(m);
+        const n=tr.getAttribute('data-nom')||''; if(n) setN.add(n);
+      });
+      dlPMat.innerHTML=[...setM].sort().map(v=>`<option value="${v}"></option>`).join('');
+      dlPNom.innerHTML=[...setN].sort().map(v=>`<option value="${v}"></option>`).join('');
+    }
+    buildPersSuggestions();
+
+    function rowMatchesPers(tr){
+      const q=norm(searchP.value); if(q && !norm(tr.innerText).includes(q)) return false;
+      const m=norm(fltPMat.value); if(m && !norm(tr.getAttribute('data-matricule')).includes(m)) return false;
+      const n=norm(fltPNom.value); if(n && !norm(tr.getAttribute('data-nom')).includes(n)) return false;
+      const c=norm(fltPCin.value); if(c && !norm(tr.getAttribute('data-cin')).includes(c)) return false;
+      const e=norm(fltPEmail.value); if(e && !norm(tr.getAttribute('data-email')).includes(e)) return false;
+      return true;
+    }
+    function visiblePersRows(){ return [...bodyP.querySelectorAll('tr')].filter(tr=>tr.style.display!=='none'); }
+    function applyPersFilter(){
+      let visible=0;
+      bodyP.querySelectorAll('tr').forEach(tr=>{
+        const show=rowMatchesPers(tr);
+        tr.style.display=show?'':'none';
+        if(show) visible++;
+      });
+      noP.style.display=(visible===0)?'block':'none';
+      updatePersCount();
+    }
+    function updatePersCount(){
+      const vis=visiblePersRows().length;
+      countP.textContent=vis?`(${vis})`:'';
+      btnPersDelAll.textContent=vis?`Tout supprimer (${vis})`:'Tout supprimer';
+    }
+    searchP.addEventListener('input', applyPersFilter);
+    [fltPMat,fltPNom,fltPCin,fltPEmail].forEach(el=>el.addEventListener('input', applyPersFilter));
+    applyPersFilter();
+
+    btnPersExport.addEventListener('click', ()=>{
+      const vis=visiblePersRows(); if(!vis.length){ alert('Aucune ligne à exporter'); return; }
+      const headers=[...tblP.querySelectorAll('thead th')].map(th=>th.textContent.trim()); headers.pop();
+      const rows=vis.map(tr=>{ const tds=[...tr.querySelectorAll('td')].map(td=>td.textContent.trim()); tds.pop(); return tds; });
+      downloadCSV('personnes_filtrées.csv', headers, rows);
+    });
+    btnPersDelAll.addEventListener('click', ()=>{
+      const vis=visiblePersRows(); if(!vis.length) return;
+      if(!confirm(`Supprimer ${vis.length} personne(s) filtrée(s) ?`)) return;
+      vis.forEach(tr=>tr.remove()); reindexRows(bodyP); applyPersFilter(); buildPersSuggestions();
+    });
+
+    const drP=document.getElementById('drawer-pers');
+    const drP_title=document.getElementById('dr-pers-title');
+    const drP_mat=document.getElementById('dr-pers-mat');
+    const drP_nom=document.getElementById('dr-pers-nom');
+    const drP_email=document.getElementById('dr-pers-email');
+    const drP_cin=document.getElementById('dr-pers-cin');
+    const drP_phone=document.getElementById('dr-pers-phone');
+    const drP_save=document.getElementById('dr-pers-save');
+    const drP_cancel=document.getElementById('dr-pers-cancel');
+    let modePers='create', rowPers=null;
+
+    function openPersDrawer(mode,tr=null){
+      modePers=mode; rowPers=tr;
+      drP_title.textContent=(mode==='create')?'Ajouter une personne':'Modifier une personne';
+      if(mode==='update' && tr){
+        drP_mat.value=tr.querySelector('.p-mat').textContent.trim();
+        drP_nom.value=tr.querySelector('.p-nom').textContent.trim();
+        drP_email.value=tr.querySelector('.p-email').textContent.trim();
+        drP_cin.value=tr.querySelector('.p-cin').textContent.trim();
+        drP_phone.value=tr.querySelector('.p-phone').textContent.trim();
+      }else{
+        [drP_mat,drP_nom,drP_email,drP_cin,drP_phone].forEach(i=>i.value='');
+      }
+      drP.classList.add('open'); drP_mat.focus();
+    }
+    function closePersDrawer(){ drP.classList.remove('open'); rowPers=null; }
+
+    btnPersCreate.addEventListener('click', ()=>openPersDrawer('create'));
+    drP_cancel.addEventListener('click', closePersDrawer);
+    drP.addEventListener('click', (e)=>{ if(e.target===drP) closePersDrawer(); });
+
+    bodyP.addEventListener('click', (e)=>{
+      const tr=e.target.closest('tr'); if(!tr) return;
+      if(e.target.classList.contains('btn-pers-edit')) openPersDrawer('update',tr);
+      if(e.target.classList.contains('btn-pers-del')){ tr.remove(); reindexRows(bodyP); applyPersFilter(); buildPersSuggestions(); }
+    });
+
+    drP_save.addEventListener('click', ()=>{
+      if(!drP_mat.value.trim()||!drP_nom.value.trim()){ alert('Champs * obligatoires'); return; }
+      if(modePers==='create'){
+        const tr=document.createElement('tr');
+        tr.setAttribute('data-matricule', drP_mat.value.trim());
+        tr.setAttribute('data-nom', drP_nom.value.trim());
+        tr.setAttribute('data-cin', drP_cin.value.trim());
+        tr.setAttribute('data-email', drP_email.value.trim());
+        const idx=bodyP.querySelectorAll('tr').length+1;
+        tr.innerHTML=`
+          <td data-label="#">${idx}</td>
+          <td class="p-mat">${drP_mat.value.trim()}</td>
+          <td class="p-nom">${drP_nom.value.trim()}</td>
+          <td class="p-email">${drP_email.value.trim()||'—'}</td>
+          <td class="p-cin">${drP_cin.value.trim()||'—'}</td>
+          <td class="p-phone">${drP_phone.value.trim()||'—'}</td>
+          <td class="actions">
+            <button class="btn btn-danger btn-pers-del"  type="button">Supprimer</button>
+            <button class="btn btn-danger btn-pers-edit" type="button">Modifier</button>
+          </td>`;
+        bodyP.appendChild(tr);
+      }else if(modePers==='update' && rowPers){
+        rowPers.setAttribute('data-matricule', drP_mat.value.trim());
+        rowPers.setAttribute('data-nom', drP_nom.value.trim());
+        rowPers.setAttribute('data-cin', drP_cin.value.trim());
+        rowPers.setAttribute('data-email', drP_email.value.trim());
+        rowPers.querySelector('.p-mat').textContent=drP_mat.value.trim();
+        rowPers.querySelector('.p-nom').textContent=drP_nom.value.trim();
+        rowPers.querySelector('.p-email').textContent=drP_email.value.trim()||'—';
+        rowPers.querySelector('.p-cin').textContent=drP_cin.value.trim()||'—';
+        rowPers.querySelector('.p-phone').textContent=drP_phone.value.trim()||'—';
+      }
+      closePersDrawer(); applyPersFilter(); buildPersSuggestions();
+    });
+
+    /* ===================== Matériels ===================== */
+    const tblM=document.getElementById('table-materiels');
+    const bodyM=tblM.querySelector('tbody');
+    const searchM=document.getElementById('search-materiels');
+    const countM=document.getElementById('count-materiels');
+    const noM=document.getElementById('no-materiels');
+    const btnMatFilters=document.getElementById('btn-mat-filters');
+    const filtersM=document.getElementById('filters-mat');
+    const btnMatExport=document.getElementById('btn-mat-export');
+    const btnMatDelAll=document.getElementById('btn-mat-delall');
+    const btnMatCreate=document.getElementById('btn-mat-create');
+
+    const matTypes=[...document.querySelectorAll('.mat-type')];
+    const fltMatSite=document.getElementById('flt-mat-site');
+    const fltMatMarque=document.getElementById('flt-mat-marque');
+    const fltMatFrom=document.getElementById('flt-mat-from');
+    const fltMatTo  =document.getElementById('flt-mat-to');
+    const dlMatSites=document.getElementById('dl-mat-sites');
+    const dlMatMarques=document.getElementById('dl-mat-marques');
+
+    btnMatFilters.addEventListener('click', ()=>filtersM.classList.toggle('open'));
+
+    function buildMatSuggestions(){
+      const setS=new Set(), setM=new Set();
+      bodyM.querySelectorAll('tr').forEach(tr=>{
+        const sn=tr.getAttribute('data-site-number')||'';
+        const sname=tr.getAttribute('data-site-name')||'';
+        const mq=tr.getAttribute('data-marque')||'';
+        if(sn) setS.add(sn);
+        if(sname) setS.add(sname);
+        if(mq) setM.add(mq);
+      });
+      dlMatSites.innerHTML=[...setS].sort().map(v=>`<option value="${v}"></option>`).join('');
+      dlMatMarques.innerHTML=[...setM].sort().map(v=>`<option value="${v}"></option>`).join('');
+    }
+    buildMatSuggestions();
+
+    function rowMatchesMat(tr){
+      const q=norm(searchM.value);
+      if(q && !norm(tr.innerText).includes(q)) return false;
+      const selected=matTypes.filter(c=>c.checked).map(c=>c.value);
+      if(selected.length){
+        const t=norm(tr.getAttribute('data-type'));
+        if(!selected.includes(t)) return false;
+      }
+      const siteQ=norm(fltMatSite.value);
+      if(siteQ){
+        const sn=norm(tr.getAttribute('data-site-number'));
+        const sname=norm(tr.getAttribute('data-site-name'));
+        if(!(sn.includes(siteQ)||sname.includes(siteQ))) return false;
+      }
+      const mq=norm(fltMatMarque.value);
+      if(mq){
+        const m=norm(tr.getAttribute('data-marque'));
+        if(!m.includes(mq)) return false;
+      }
+      const dStr=tr.getAttribute('data-date');
+      if(dStr){
+        const d=parseISO(dStr);
+        if(d){
+          if(fltMatFrom.value){
+            const f=parseISO(fltMatFrom.value);
+            if(f && d < new Date(f.getFullYear(),f.getMonth(),f.getDate())) return false;
+          }
+          if(fltMatTo.value){
+            const t=parseISO(fltMatTo.value);
+            if(t && d > new Date(t.getFullYear(),t.getMonth(),t.getDate(),23,59,59)) return false;
+          }
+        }
+      }
+      return true;
+    }
+    function visibleMatRows(){ return [...bodyM.querySelectorAll('tr')].filter(tr=>tr.style.display!=='none'); }
+    function applyMatFilter(){
+      let visible=0;
+      bodyM.querySelectorAll('tr').forEach(tr=>{
+        const show=rowMatchesMat(tr);
+        tr.style.display=show?'':'none';
+        if(show) visible++;
+      });
+      noM.style.display=(visible===0)?'block':'none';
+      updateMatCount();
+      updateAnalytics(); // analyse basée sur les lignes visibles
+    }
+    function updateMatCount(){
+      const vis=visibleMatRows().length;
+      countM.textContent=vis?`(${vis})`:'';
+      btnMatDelAll.textContent=vis?`Tout supprimer (${vis})`:'Tout supprimer';
+    }
+    searchM.addEventListener('input', applyMatFilter);
+    [fltMatSite,fltMatMarque,fltMatFrom,fltMatTo,...matTypes].forEach(el=>{
+      const evt=(el.tagName==='INPUT' && el.type==='checkbox')?'change':'input';
+      el.addEventListener(evt, applyMatFilter);
+    });
+    applyMatFilter();
+
+    btnMatExport.addEventListener('click', ()=>{
+      const vis=visibleMatRows(); if(!vis.length){ alert('Aucune ligne à exporter'); return; }
+      const headers=[...tblM.querySelectorAll('thead th')].map(th=>th.textContent.trim()); headers.pop();
+      const rows=vis.map(tr=>{ const tds=[...tr.querySelectorAll('td')].map(td=>td.textContent.trim()); tds.pop(); return tds; });
+      downloadCSV('materiels_filtrés.csv', headers, rows);
+    });
+    btnMatDelAll.addEventListener('click', ()=>{
+      const vis=visibleMatRows(); if(!vis.length) return;
+      if(!confirm(`Supprimer ${vis.length} matériel(s) filtré(s) ?`)) return;
+      vis.forEach(tr=>tr.remove()); reindexRows(bodyM); applyMatFilter(); buildMatSuggestions();
+    });
+
+    const drM=document.getElementById('drawer-mat');
+    const drM_title=document.getElementById('dr-mat-title');
+    const drM_serie=document.getElementById('dr-mat-serie');
+    const drM_type =document.getElementById('dr-mat-type');
+    const drM_marque=document.getElementById('dr-mat-marque');
+    const drM_model=document.getElementById('dr-mat-model');
+    const drM_date =document.getElementById('dr-mat-date');
+    const drM_inv  =document.getElementById('dr-mat-inv');
+    const drM_gar  =document.getElementById('dr-mat-gar');
+    const drM_anc  =document.getElementById('dr-mat-anc');
+    const drM_nom  =document.getElementById('dr-mat-nom');
+    const drM_mat  =document.getElementById('dr-mat-mat');
+    const drM_snum =document.getElementById('dr-mat-snum');
+    const drM_sname=document.getElementById('dr-mat-sname');
+    const drM_save =document.getElementById('dr-mat-save');
+    const drM_cancel=document.getElementById('dr-mat-cancel');
+    let modeMat='create', rowMat=null;
+
+    function openMatDrawer(mode,tr=null){
+      modeMat=mode; rowMat=tr;
+      drM_title.textContent=(mode==='create')?'Ajouter un matériel':'Modifier un matériel';
+      if(mode==='update' && tr){
+        drM_serie.value = tr.querySelector('.m-serie').textContent.trim();
+        drM_type.value  = (tr.getAttribute('data-type')||'').toLowerCase();
+        drM_marque.value= tr.querySelector('.m-marque').textContent.trim();
+        drM_model.value = tr.querySelector('.m-model').textContent.trim();
+        drM_date.value  = tr.getAttribute('data-date') || tr.querySelector('.m-date').textContent.trim();
+        drM_inv.value   = tr.querySelector('.m-inv').textContent.trim();
+        drM_gar.value   = tr.querySelector('.m-gar').textContent.trim().replace(/^—$/,'');
+        drM_anc.value   = tr.querySelector('.m-anc').textContent.trim().replace(/^—$/,'');
+        drM_nom.value   = tr.querySelector('.m-nom').textContent.trim().replace(/^—$/,'');
+        drM_mat.value   = tr.querySelector('.m-mat').textContent.trim().replace(/^—$/,'');
+        drM_snum.value  = tr.getAttribute('data-site-number') || tr.querySelector('.m-snum').textContent.trim().replace(/^—$/,'');
+        drM_sname.value = tr.getAttribute('data-site-name')   || tr.querySelector('.m-sname').textContent.trim().replace(/^—$/,'');
+      }else{
+        [drM_serie,drM_type,drM_marque,drM_model,drM_date,drM_inv,drM_gar,drM_anc,drM_nom,drM_mat,drM_snum,drM_sname].forEach(i=>i.value='');
+      }
+      drM.classList.add('open'); drM_serie.focus(); computeAncien();
+    }
+    function closeMatDrawer(){ drM.classList.remove('open'); rowMat=null; }
+    function computeAncien(){
+      const v=drM_date.value; if(!v){ drM_anc.value=''; return; }
+      const d=new Date(v), t=new Date();
+      let y=t.getFullYear()-d.getFullYear();
+      const m=t.getMonth()-d.getMonth(), dd=t.getDate()-d.getDate();
+      if(m<0 || (m===0 && dd<0)) y--;
+      drM_anc.value=(y<0?0:y)+' an'+(y>1?'s':'');
+    }
+    drM_date.addEventListener('change', computeAncien);
+
+    btnMatCreate.addEventListener('click', ()=>openMatDrawer('create'));
+    drM_cancel.addEventListener('click', closeMatDrawer);
+    drM.addEventListener('click', (e)=>{ if(e.target===drM) closeMatDrawer(); });
+
+    bodyM.addEventListener('click', (e)=>{
+      const tr=e.target.closest('tr'); if(!tr) return;
+      if(e.target.classList.contains('btn-mat-edit')) openMatDrawer('update', tr);
+      if(e.target.classList.contains('btn-mat-del')){
+        tr.remove(); reindexRows(bodyM); applyMatFilter(); buildMatSuggestions();
+      }
+    });
+
+    drM_save.addEventListener('click', ()=>{
+      if(!drM_serie.value.trim()||!drM_type.value||!drM_marque.value.trim()||!drM_model.value.trim()||!drM_date.value||!drM_inv.value.trim()){
+        alert('Champs * obligatoires'); return;
+      }
+      const dispType=displayType(drM_type.value);
+      if(modeMat==='create'){
+        const tr=document.createElement('tr');
+        tr.setAttribute('data-type', drM_type.value.toLowerCase());
+        tr.setAttribute('data-site-number', drM_snum.value.trim());
+        tr.setAttribute('data-site-name', drM_sname.value.trim());
+        tr.setAttribute('data-marque', (drM_marque.value||'').trim().toLowerCase());
+        tr.setAttribute('data-date', drM_date.value);
+        const idx=bodyM.querySelectorAll('tr').length+1;
+        tr.innerHTML=`
+          <td data-label="#">${idx}</td>
+          <td class="m-serie">${drM_serie.value.trim()}</td>
+          <td class="m-type">${dispType}</td>
+          <td class="m-marque">${drM_marque.value.trim()}</td>
+          <td class="m-model">${drM_model.value.trim()}</td>
+          <td class="m-date">${drM_date.value}</td>
+          <td class="m-inv">${drM_inv.value.trim()}</td>
+          <td class="m-gar">${drM_gar.value.trim()||'—'}</td>
+          <td class="m-anc">${drM_anc.value.trim()||'—'}</td>
+          <td class="m-nom">${drM_nom.value.trim()||'—'}</td>
+          <td class="m-mat">${drM_mat.value.trim()||'—'}</td>
+          <td class="m-snum">${drM_snum.value.trim()||'—'}</td>
+          <td class="m-sname">${drM_sname.value.trim()||'—'}</td>
+          <td class="actions">
+            <button class="btn btn-danger btn-mat-del"  type="button">Supprimer</button>
+            <button class="btn btn-danger btn-mat-edit" type="button">Modifier</button>
+          </td>`;
+        bodyM.appendChild(tr);
+      }else if(modeMat==='update' && rowMat){
+        rowMat.setAttribute('data-type', drM_type.value.toLowerCase());
+        rowMat.setAttribute('data-site-number', drM_snum.value.trim());
+        rowMat.setAttribute('data-site-name', drM_sname.value.trim());
+        rowMat.setAttribute('data-marque', (drM_marque.value||'').trim().toLowerCase());
+        rowMat.setAttribute('data-date', drM_date.value);
+        rowMat.querySelector('.m-serie').textContent=drM_serie.value.trim();
+        rowMat.querySelector('.m-type').textContent =dispType;
+        rowMat.querySelector('.m-marque').textContent=drM_marque.value.trim();
+        rowMat.querySelector('.m-model').textContent =drM_model.value.trim();
+        rowMat.querySelector('.m-date').textContent  =drM_date.value;
+        rowMat.querySelector('.m-inv').textContent   =drM_inv.value.trim();
+        rowMat.querySelector('.m-gar').textContent   =drM_gar.value.trim()||'—';
+        rowMat.querySelector('.m-anc').textContent   =drM_anc.value.trim()||'—';
+        rowMat.querySelector('.m-nom').textContent   =drM_nom.value.trim()||'—';
+        rowMat.querySelector('.m-mat').textContent   =drM_mat.value.trim()||'—';
+        rowMat.querySelector('.m-snum').textContent  =drM_snum.value.trim()||'—';
+        rowMat.querySelector('.m-sname').textContent =drM_sname.value.trim()||'—';
+      }
+      closeMatDrawer(); reindexRows(bodyM); applyMatFilter(); buildMatSuggestions();
+    });
+
+    // Reset rapide par onglet
+    function resetSearch(tab){
+      if(tab==='sites'){
+        searchS.value=''; fltSitesKey.value=''; fltSitesAddr.value=''; applySitesFilter();
+      }else if(tab==='personnes'){
+        searchP.value=''; [fltPMat.value,fltPNom.value,fltPCin.value,fltPEmail.value]=['','','','']; applyPersFilter();
+      }else if(tab==='materiels'){
+        searchM.value=''; [fltMatSite.value,fltMatMarque.value,fltMatFrom.value,fltMatTo.value]=['','','',''];
+        matTypes.forEach(c=>c.checked=false); applyMatFilter();
+      }
+    }
+    window.resetSearch=resetSearch;
+
+    /* ===================== Analyse des données ===================== */
+    let chartTypes=null, chartMarques=null, chartSites=null, chartMois=null;
+
+    function getVisibleMateriels(){
+      return [...bodyM.querySelectorAll('tr')].filter(tr=>tr.style.display!=='none');
+    }
+    function monthKey(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'); }
+
+    function computeAnalytics(){
+      const rows=getVisibleMateriels();
+      const now=new Date();
+      const countTypes=new Map(), countMarques=new Map(), countSites=new Map();
+      let agesSum=0, agesN=0;
+
+      rows.forEach(tr=>{
+        const t=(tr.getAttribute('data-type')||'').toLowerCase()||'autre';
+        countTypes.set(t,(countTypes.get(t)||0)+1);
+        const m=(tr.getAttribute('data-marque')||tr.querySelector('.m-marque')?.textContent||'').toLowerCase()||'—';
+        countMarques.set(m,(countMarques.get(m)||0)+1);
+        const s=tr.getAttribute('data-site-name')||tr.querySelector('.m-sname')?.textContent||tr.getAttribute('data-site-number')||'—';
+        countSites.set(s,(countSites.get(s)||0)+1);
+        const d=parseISO(tr.getAttribute('data-date')||tr.querySelector('.m-date')?.textContent);
+        if(d){
+          let y=now.getFullYear()-d.getFullYear();
+          const mm=now.getMonth()-d.getMonth(), dd=now.getDate()-d.getDate();
+          if(mm<0 || (mm===0 && dd<0)) y--;
+          agesSum+=Math.max(0,y); agesN++;
+        }
+      });
+
+      // Achats par mois (12 derniers mois)
+      const months=[];
+      const purchases=new Map();
+      for(let i=11;i>=0;i--){
+        const d=new Date(now.getFullYear(), now.getMonth()-i, 1);
+        const k=monthKey(d);
+        months.push(k);
+        purchases.set(k,0);
+      }
+      rows.forEach(tr=>{
+        const d=parseISO(tr.getAttribute('data-date')||tr.querySelector('.m-date')?.textContent);
+        if(d){
+          const k=monthKey(new Date(d.getFullYear(), d.getMonth(), 1));
+          if(purchases.has(k)) purchases.set(k, purchases.get(k)+1);
+        }
+      });
+
+      return {
+        total: rows.length,
+        types: Array.from(countTypes.entries()).map(([k,v])=>({k,v})),
+        marques: Array.from(countMarques.entries()).map(([k,v])=>({k,v})),
+        sites: Array.from(countSites.entries()).map(([k,v])=>({k,v})),
+        months,
+        monthValues: months.map(k=>purchases.get(k)||0),
+        ageMoyen: agesN? (agesSum/agesN): 0
+      };
+    }
+
+    function updateAnalytics(){
+      // KPIs
+      const a=computeAnalytics();
+      document.getElementById('kpi-total').textContent = a.total;
+      document.getElementById('kpi-types').textContent = a.types.length;
+      document.getElementById('kpi-age-moyen').textContent = a.ageMoyen.toFixed(1);
+      const topMarque = a.marques.sort((x,y)=>y.v-x.v)[0]?.k || '—';
+      document.getElementById('kpi-top-marque').textContent = topMarque.toUpperCase();
+
+      // Graph: Types
+      const typesSorted = a.types.sort((x,y)=>y.v-x.v);
+      const typeLabels = typesSorted.map(x=>displayType(x.k));
+      const typeData   = typesSorted.map(x=>x.v);
+      const ctxT=document.getElementById('chart-types').getContext('2d');
+      if(chartTypes){ chartTypes.data.labels=typeLabels; chartTypes.data.datasets[0].data=typeData; chartTypes.update(); }
+      else{
+        chartTypes = new Chart(ctxT,{ type:'bar', data:{ labels:typeLabels, datasets:[{ label:'Nombre', data:typeData }] },
+          options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}} }});
+      }
+
+      // Graph: Marques (Top 5)
+      const marquesSorted = a.marques.sort((x,y)=>y.v-x.v).slice(0,5);
+      const mLabels = marquesSorted.map(x=>x.k.toUpperCase());
+      const mData   = marquesSorted.map(x=>x.v);
+      const ctxM=document.getElementById('chart-marques').getContext('2d');
+      if(chartMarques){ chartMarques.data.labels=mLabels; chartMarques.data.datasets[0].data=mData; chartMarques.update(); }
+      else{
+        chartMarques = new Chart(ctxM,{ type:'bar', data:{ labels:mLabels, datasets:[{ label:'Nombre', data:mData }] },
+          options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}} }});
+      }
+
+      // Graph: Sites (Top 5)
+      const sitesSorted = a.sites.sort((x,y)=>y.v-x.v).slice(0,5);
+      const sLabels = sitesSorted.map(x=>x.k);
+      const sData   = sitesSorted.map(x=>x.v);
+      const ctxS=document.getElementById('chart-sites').getContext('2d');
+      if(chartSites){ chartSites.data.labels=sLabels; chartSites.data.datasets[0].data=sData; chartSites.update(); }
+      else{
+        chartSites = new Chart(ctxS,{ type:'bar', data:{ labels:sLabels, datasets:[{ label:'Nombre', data:sData }] },
+          options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}} }});
+      }
+
+      // Graph: Achats par mois (12 derniers)
+      const moisLabels = a.months.map(k=>{
+        const [Y,M]=k.split('-'); return `${M}/${Y.slice(-2)}`;
+      });
+      const ctxL=document.getElementById('chart-mois').getContext('2d');
+      if(chartMois){ chartMois.data.labels=moisLabels; chartMois.data.datasets[0].data=a.monthValues; chartMois.update(); }
+      else{
+        chartMois = new Chart(ctxL,{ type:'line', data:{ labels:moisLabels, datasets:[{ label:'Achats', data:a.monthValues, tension:.3, fill:false }] },
+          options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}} }});
+      }
+    }
+
+    // Première mise à jour (au chargement + quand on ouvre “Analyse” via tab)
+    document.addEventListener('DOMContentLoaded', ()=>{ updateCounts(); updateAnalytics(); });
+  </script>
+</body>
+</html>

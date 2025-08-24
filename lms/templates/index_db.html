@@ -1,0 +1,1167 @@
+<!DOCTYPE html>
+<html lang="fr" dir="ltr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Gestion du Parc — Base de données</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js" defer></script>
+  <!-- Fix 404 favicon -->
+  <link rel="icon" href="data:;base64,=">
+  <style>
+    :root{
+      --bg:#1f2937; --card:#374151; --text:#e5e7eb; --muted:#9ca3af;
+      --accent:#f59e0b; --danger:#d13535; --danger-hover:#ea4a4a;
+      --dark:#000; --dark-hover:#222;
+    }
+    *{box-sizing:border-box}
+    body{margin:0; padding:24px; background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial}
+    .container{max-width:1200px; margin:auto}
+    .header{display:flex; gap:12px; align-items:center; justify-content:space-between; flex-wrap:wrap; margin-bottom:12px}
+    h1{margin:0; font-size:22px}
+    .subtitle{color:var(--muted); font-size:14px}
+    .tabs{display:flex; gap:8px; flex-wrap:wrap; margin:12px 0}
+    .tab{background:#2b3442; color:#fff; border:none; padding:8px 14px; border-radius:12px; cursor:pointer}
+    .tab.active{background:var(--accent); color:#111}
+    .panel{display:none}
+    .panel.active{display:block}
+    .toolbar{display:flex; gap:12px; align-items:center; justify-content:space-between; flex-wrap:wrap; margin:12px 0}
+    .search{flex:1; min-width:220px; background:#2b3442; color:#fff; border:none; padding:10px 12px; border-radius:10px; outline:none}
+    .right{display:flex; gap:10px; align-items:center; flex-wrap:wrap}
+    .badge{background:#2b3442; padding:6px 10px; border-radius:12px; min-width:42px; text-align:center}
+    .btn{border:none; border-radius:10px; padding:8px 12px; cursor:pointer}
+    .btn-danger{background:var(--danger); color:#fff}
+    .btn-danger:hover{background:var(--danger-hover)}
+    .btn-dark{background:var(--dark); color:#fff}
+    .btn-dark:hover{background:var(--dark-hover)}
+    .filters-toggle{background:#2b3442; color:#fff; border:none; padding:8px 12px; border-radius:10px; cursor:pointer}
+    .card{background:var(--card); padding:16px; border-radius:12px; box-shadow:0 6px 16px rgba(0,0,0,.15)}
+    table{width:100%; border-collapse:collapse}
+    thead th{position:sticky; top:0; background:#303949; z-index:1; padding:10px; text-align:center}
+    tbody td{padding:10px; border-top:1px solid #4b5563; text-align:center}
+    tbody tr:nth-child(odd){background:#333c4c}
+    tbody tr:nth-child(even){background:#3a4353}
+    .actions{display:flex; gap:8px; justify-content:center; flex-wrap:wrap}
+    .no-results{margin-top:8px; padding:10px 12px; border-radius:10px; background:#2b3442; color:#fff; text-align:center; font-weight:600; display:none}
+    .muted{color:var(--muted)}
+    .filters{display:none; margin-bottom:10px}
+    .filters.open{display:block}
+    .filters .grid{display:grid; gap:10px; grid-template-columns:repeat(4,1fr)}
+    .chip-row{display:flex; gap:8px; flex-wrap:wrap}
+    .chip{display:inline-flex; align-items:center; gap:6px; background:#2b3442; padding:6px 10px; border-radius:999px; font-size:14px}
+    .filters input[type="text"], .filters input[type="date"], .filters select{
+      width:100%; background:#2b3442; color:#fff; border:none; padding:8px 10px; border-radius:10px; outline:none
+    }
+    .drawer-backdrop{ position:fixed; inset:0; background:rgba(0,0,0,.5); display:none; align-items:stretch; justify-content:flex-end; z-index:1000; }
+    .drawer-backdrop.open{display:flex}
+    .drawer{ width:420px; max-width:90vw; height:100%; background:#2b3442; color:#fff; padding:16px; overflow:auto; box-shadow:-6px 0 18px rgba(0,0,0,.25) }
+    .drawer h3{margin:0 0 10px}
+    .drawer .grid{display:grid; gap:10px; grid-template-columns:1fr}
+    .drawer input, .drawer select{ width:100%; background:#1f2733; color:#fff; border:none; padding:10px 12px; border-radius:10px; outline:none }
+    .drawer .row-actions{display:flex; gap:10px; justify-content:flex-start; margin-top:10px}
+
+    /* ===== Fix Analyse: منع تكبير المخطط وتحديد ارتفاع متوسط ===== */
+    #panel-analyse .card{ overflow: hidden; }
+    #chart-types{ display:block; width:100% !important; height:260px !important; max-height:260px !important; }
+
+    @media (max-width: 900px){ .filters .grid{grid-template-columns:repeat(2,1fr)} }
+    @media (max-width: 760px){
+      table thead{display:none}
+      table, tbody, tr, td{display:block; width:100%}
+      tbody tr{margin-bottom:10px; border-radius:10px; overflow:hidden}
+      tbody td{display:flex; justify-content:space-between; gap:10px; padding:10px 12px; text-align:start}
+      tbody td::before{content:attr(data-label); color:var(--muted); font-weight:600}
+      .actions{justify-content:flex-start}
+      .filters .grid{grid-template-columns:1fr}
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>Gestion du Parc Informatique</h1>
+      <div class="subtitle">Version connectée à la base de données (l’onglet “Matériels” vient من Django)</div>
+    </div>
+
+    <div class="tabs">
+      <button class="tab active" data-tab="sites">Sites</button>
+      <button class="tab" data-tab="personnes">Personnes</button>
+      <button class="tab" data-tab="materiels">Matériels</button>
+      <button class="tab" data-tab="analyse">Analyse</button>
+    </div>
+
+    <!-- =================== Sites =================== -->
+    <section id="panel-sites" class="panel active">
+      <div class="toolbar">
+        <input id="search-sites" class="search" type="text" placeholder="Rechercher dans les sites…">
+        <div class="right">
+          <span id="count-sites" class="badge"></span>
+          <button id="btn-sites-create"  class="btn btn-dark" type="button">Créer</button>
+          <button id="btn-sites-filters" class="filters-toggle" type="button">Filtres</button>
+          <button id="btn-sites-export"  class="btn btn-dark" type="button">Exporter CSV</button>
+          <button id="btn-sites-delall"  class="btn btn-danger" type="button">Tout supprimer</button>
+          <button class="btn btn-dark" type="button" data-reset="sites">Réinitialiser</button>
+        </div>
+      </div>
+      <div id="no-sites" class="no-results">Aucun résultat</div>
+
+      <div id="filters-sites" class="filters card">
+        <div class="grid">
+          <div>
+            <div class="muted" style="margin-bottom:6px">Site (n°/nom)</div>
+            <input type="text" id="flt-sites-key" list="dl-sites-key" placeholder="S-101 ou Siège Rabat">
+            <datalist id="dl-sites-key"></datalist>
+          </div>
+          <div>
+            <div class="muted" style="margin-bottom:6px">Adresse</div>
+            <input type="text" id="flt-sites-addr" placeholder="Partie de l’adresse">
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <table id="table-sites">
+          <thead>
+            <tr><th>#</th><th>N° Site</th><th>Nom du Site</th><th>Adresse</th><th>Téléphone</th><th>Actions</th></tr>
+          </thead>
+          <tbody>
+          {% for s in sites %}
+            <tr
+              data-site-number="{{ s.site_number|default_if_none:'' }}"
+              data-site-name="{{ s.site_name|default_if_none:'' }}"
+              data-adresse="{{ s.adresse|default_if_none:'' }}"
+            >
+              <td data-label="#">{{ forloop.counter }}</td>
+              <td data-label="N° Site"     class="s-num">{{ s.site_number }}</td>
+              <td data-label="Nom du Site" class="s-name">{{ s.site_name }}</td>
+              <td data-label="Adresse"     class="s-addr">{% if s.adresse %}{{ s.adresse }}{% else %}—{% endif %}</td>
+              <td data-label="Téléphone"   class="s-phone">{% if s.telephone %}{{ s.telephone }}{% else %}—{% endif %}</td>
+              <td data-label="Actions" class="actions">
+                <button class="btn btn-danger btn-site-del"  type="button">Supprimer</button>
+                <button class="btn btn-danger btn-site-edit" type="button">Modifier</button>
+              </td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="6" class="muted" style="text-align:center">Aucun site trouvé.</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- =================== Personnes =================== -->
+    <section id="panel-personnes" class="panel">
+      <div class="toolbar">
+        <input id="search-personnes" class="search" type="text" placeholder="Rechercher dans les personnes…">
+        <div class="right">
+          <span id="count-personnes" class="badge"></span>
+          <button id="btn-pers-create"  class="btn btn-dark" type="button">Créer</button>
+          <button id="btn-pers-filters" class="filters-toggle" type="button">Filtres</button>
+          <button id="btn-pers-export"  class="btn btn-dark" type="button">Exporter CSV</button>
+          <button id="btn-pers-delall"  class="btn btn-danger" type="button">Tout supprimer</button>
+          <button class="btn btn-dark" type="button" data-reset="personnes">Réinitialiser</button>
+        </div>
+      </div>
+      <div id="no-personnes" class="no-results">Aucun résultat</div>
+
+      <div id="filters-personnes" class="filters card">
+        <div class="grid">
+          <div>
+            <div class="muted" style="margin-bottom:6px">Matricule</div>
+            <input type="text" id="flt-pers-mat" list="dl-pers-mat" placeholder="P-001">
+            <datalist id="dl-pers-mat"></datalist>
+          </div>
+          <div>
+            <div class="muted" style="margin-bottom:6px">Nom</div>
+            <input type="text" id="flt-pers-nom" list="dl-pers-nom" placeholder="Nom">
+            <datalist id="dl-pers-nom"></datalist>
+          </div>
+          <div>
+            <div class="muted" style="margin-bottom:6px">CIN</div>
+            <input type="text" id="flt-pers-cin" placeholder="AB12345">
+          </div>
+          <div>
+            <div class="muted" style="margin-bottom:6px">Email</div>
+            <input type="text" id="flt-pers-email" placeholder="exemple@mail.com">
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <table id="table-personnes">
+          <thead>
+            <tr><th>#</th><th>Matricule</th><th>Nom</th><th>Email</th><th>CIN</th><th>Téléphone</th><th>Actions</th></tr>
+          </thead>
+          <tbody>
+          {% for p in personnes %}
+            <tr
+              data-matricule="{{ p.matricule|default_if_none:'' }}"
+              data-nom="{{ p.nom|default_if_none:'' }}"
+              data-cin="{{ p.cin|default_if_none:'' }}"
+              data-email="{{ p.email|default_if_none:'' }}"
+            >
+              <td data-label="#">{{ forloop.counter }}</td>
+              <td class="p-mat"   data-label="Matricule">{{ p.matricule }}</td>
+              <td class="p-nom"   data-label="Nom">{{ p.nom }}</td>
+              <td class="p-email" data-label="Email">{% if p.email %}{{ p.email }}{% else %}—{% endif %}</td>
+              <td class="p-cin"   data-label="CIN">{% if p.cin %}{{ p.cin }}{% else %}—{% endif %}</td>
+              <td class="p-phone" data-label="Téléphone">{% if p.telephone %}{{ p.telephone }}{% else %}—{% endif %}</td>
+              <td class="actions" data-label="Actions">
+                <button class="btn btn-danger btn-pers-del"  type="button">Supprimer</button>
+                <button class="btn btn-danger btn-pers-edit" type="button">Modifier</button>
+              </td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="7" class="muted" style="text-align:center">Aucune personne trouvée.</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- =================== Matériels =================== -->
+    <section id="panel-materiels" class="panel">
+      <div class="toolbar">
+        <input id="search-materiels" class="search" type="text" placeholder="Rechercher dans les matériels…">
+        <div class="right">
+          <span id="count-materiels" class="badge"></span>
+          <button id="btn-mat-create"  class="btn btn-dark" type="button">Créer</button>
+          <button id="btn-mat-filters" class="filters-toggle" type="button">Filtres</button>
+          <button id="btn-mat-export"  class="btn btn-dark" type="button">Exporter CSV</button>
+          <button id="btn-mat-delall"  class="btn btn-danger" type="button">Tout supprimer</button>
+          <button class="btn btn-dark" type="button" data-reset="materiels">Réinitialiser</button>
+        </div>
+      </div>
+      <div id="no-materiels" class="no-results">Aucun résultat</div>
+
+      <div id="filters-mat" class="filters card">
+        <div class="grid">
+          <div>
+            <div class="muted" style="margin-bottom:6px">Type</div>
+            <div class="chip-row">
+              <label class="chip"><input type="checkbox" class="mat-type" value="pc"> PC</label>
+              <label class="chip"><input type="checkbox" class="mat-type" value="clavier"> Clavier</label>
+              <label class="chip"><input type="checkbox" class="mat-type" value="souris"> Souris</label>
+              <label class="chip"><input type="checkbox" class="mat-type" value="ecran"> Écran</label>
+              <label class="chip"><input type="checkbox" class="mat-type" value="imprimante"> Imprimante</label>
+            </div>
+          </div>
+          <div>
+            <div class="muted" style="margin-bottom:6px">Site</div>
+            <input type="text" id="flt-mat-site" list="dl-mat-sites" placeholder="Nom ou N° Site">
+            <datalist id="dl-mat-sites"></datalist>
+          </div>
+          <div>
+            <div class="muted" style="margin-bottom:6px">Marque</div>
+            <input type="text" id="flt-mat-marque" list="dl-mat-marques" placeholder="Marque">
+            <datalist id="dl-mat-marques"></datalist>
+          </div>
+          <div>
+            <div class="muted" style="margin-bottom:6px">Date d’achat (De/À)</div>
+            <div style="display:flex; gap:8px">
+              <input type="date" id="flt-mat-from" style="flex:1">
+              <input type="date" id="flt-mat-to"   style="flex:1">
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <table id="table-materiels">
+          <thead>
+            <tr>
+              <th>#</th><th>N° Série</th><th>Type</th><th>Marque</th><th>Modèle</th>
+              <th>Date d’achat</th><th>N° inventaire</th><th>Garantie</th><th>Ancienneté</th>
+              <th>Nom</th><th>Matricule</th><th>N° Site</th><th>Nom du Site</th><th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+          {% for item in items %}
+            <tr
+              data-type="{{ item.type|lower }}"
+              data-site-number="{{ item.site.site_number|default_if_none:'' }}"
+              data-site-name="{{ item.site.site_name|default_if_none:'' }}"
+              data-marque="{{ item.marque|lower }}"
+              data-date="{{ item.date_achat|date:'Y-m-d' }}"
+            >
+              <td data-label="#">{{ forloop.counter }}</td>
+              <td class="m-serie" data-label="N° Série">{{ item.serie }}</td>
+              <td class="m-type"  data-label="Type">{{ item.get_type_display }}</td>
+              <td class="m-marque" data-label="Marque">{{ item.marque }}</td>
+              <td class="m-model"  data-label="Modèle">{{ item.model }}</td>
+              <td class="m-date"   data-label="Date d’achat">{{ item.date_achat|date:'Y-m-d' }}</td>
+              <td class="m-inv"    data-label="N° inventaire">{{ item.inventaire }}</td>
+              <td class="m-gar"    data-label="Garantie">{% if item.garantie %}{{ item.garantie }}{% else %}—{% endif %}</td>
+              <td class="m-anc"    data-label="Ancienneté">{% if item.anciennete %}{{ item.anciennete }}{% else %}—{% endif %}</td>
+              <td class="m-nom"    data-label="Nom">{% if item.personne %}{{ item.personne.nom }}{% else %}—{% endif %}</td>
+              <td class="m-mat"    data-label="Matricule">{% if item.personne %}{{ item.personne.matricule }}{% else %}—{% endif %}</td>
+              <td class="m-snum"   data-label="N° Site">{% if item.site %}{{ item.site.site_number }}{% else %}—{% endif %}</td>
+              <td class="m-sname"  data-label="Nom du Site">{% if item.site %}{{ item.site.site_name }}{% else %}—{% endif %}</td>
+              <td class="actions"  data-label="Actions">
+                <button class="btn btn-danger btn-mat-del"  type="button">Supprimer</button>
+                <button class="btn btn-danger btn-mat-edit" type="button">Modifier</button>
+              </td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="14" class="muted" style="text-align:center">Aucun matériel trouvé.</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- =================== Analyse (Doughnut uniquement) =================== -->
+    <section id="panel-analyse" class="panel">
+      <div class="card">
+        <h3 style="margin:0 0 8px">Répartition par type (lignes visibles)</h3>
+        <p class="subtitle">  “Matériels”.</p>
+        <canvas id="chart-types" height="260"></canvas>
+      </div>
+    </section>
+  </div>
+
+  <!-- ======================= JavaScript ======================= -->
+  <script>
+'use strict';
+document.addEventListener('DOMContentLoaded', function(){
+
+  /* ---------------- Tabs ---------------- */
+  var tabs = document.querySelectorAll('.tab');
+  tabs.forEach(function(btn){
+    btn.addEventListener('click', function(){
+      tabs.forEach(function(b){ b.classList.remove('active'); });
+      btn.classList.add('active');
+      var target = btn.getAttribute('data-tab');
+      document.querySelectorAll('.panel').forEach(function(p){ p.classList.remove('active'); });
+      var panel = document.getElementById('panel-'+target);
+      if(panel){ panel.classList.add('active'); }
+      updateCounts();
+      if(target==='analyse'){ updateAnalytics(); }
+    });
+  });
+
+  function norm(s){ return (s||'').toString().toLowerCase().trim(); }
+  function parseISO(d){ var t=Date.parse(d); return isNaN(t)?null:new Date(t); }
+  function csvEscape(v){ if(v==null) return ''; v=String(v).replace(/\r\n/g,'\n').replace(/\r/g,'\n'); return /[",\n]/.test(v)?('"' + v.replace(/"/g,'""') + '"'):v; }
+  function reindexRows(tbody){ Array.prototype.forEach.call(tbody.querySelectorAll('tr'), function(tr,i){ var first=tr.querySelector('td[data-label="#"]'); if(first){ first.textContent=(i+1); } }); }
+  function downloadCSV(filename, headers, rows){
+    var csv=[headers].concat(rows).map(function(r){ return r.map(csvEscape).join(','); }).join('\\n');
+    var blob=new Blob([csv],{type:'text/csv;charset=utf-8;'});
+    var url=URL.createObjectURL(blob);
+    var a=document.createElement('a'); a.href=url; a.download=filename; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+  }
+  function displayType(code){
+    var map={pc:'PC', clavier:'Clavier', souris:'Souris', ecran:'Écran', imprimante:'Imprimante'};
+    var k=String(code||'').toLowerCase();
+    return map[k] || code || '—';
+  }
+
+  /* ---------------- Sites ---------------- */
+  var tblS=document.getElementById('table-sites');
+  var bodyS=tblS ? tblS.querySelector('tbody') : null;
+  var searchS=document.getElementById('search-sites');
+  var countS=document.getElementById('count-sites');
+  var noS=document.getElementById('no-sites');
+  var btnSitesFilters=document.getElementById('btn-sites-filters');
+  var filtersS=document.getElementById('filters-sites');
+  var btnSitesExport=document.getElementById('btn-sites-export');
+  var btnSitesDelAll=document.getElementById('btn-sites-delall');
+  var btnSitesCreate=document.getElementById('btn-sites-create');
+  var fltSitesKey=document.getElementById('flt-sites-key');
+  var fltSitesAddr=document.getElementById('flt-sites-addr');
+  var dlSitesKey=document.getElementById('dl-sites-key');
+
+  if(btnSitesFilters && filtersS){
+    btnSitesFilters.addEventListener('click', function(){ filtersS.classList.toggle('open'); });
+  }
+  function buildSitesSuggestions(){
+    if(!bodyS || !dlSitesKey) return;
+    var setK=new Set();
+    bodyS.querySelectorAll('tr').forEach(function(tr){
+      var num=tr.getAttribute('data-site-number')||'';
+      var name=tr.getAttribute('data-site-name')||'';
+      if(num) setK.add(num);
+      if(name) setK.add(name);
+    });
+    dlSitesKey.innerHTML=Array.from(setK).sort().map(function(v){ return '<option value="'+v+'"></option>'; }).join('');
+  }
+  buildSitesSuggestions();
+
+  function rowMatchesSites(tr){
+    var q=norm(searchS && searchS.value);
+    if(q && norm(tr.innerText).indexOf(q)===-1) return false;
+    var key=norm(fltSitesKey && fltSitesKey.value);
+    if(key){
+      var num=norm(tr.getAttribute('data-site-number'));
+      var name=norm(tr.getAttribute('data-site-name'));
+      if(num.indexOf(key)===-1 && name.indexOf(key)===-1) return false;
+    }
+    var addr=norm(fltSitesAddr && fltSitesAddr.value);
+    if(addr){
+      var a=norm(tr.getAttribute('data-adresse') || (tr.querySelector('.s-addr')?tr.querySelector('.s-addr').textContent:'' ));
+      if(a.indexOf(addr)===-1) return false;
+    }
+    return true;
+  }
+  function visibleSiteRows(){ if(!bodyS) return []; return Array.prototype.filter.call(bodyS.querySelectorAll('tr'), function(tr){ return tr.style.display!=='none'; }); }
+  function applySitesFilter(){
+    if(!bodyS) return;
+    var visible=0;
+    bodyS.querySelectorAll('tr').forEach(function(tr){
+      var show=rowMatchesSites(tr);
+      tr.style.display=show?'':'none';
+      if(show) visible++;
+    });
+    if(noS){ noS.style.display=(visible===0)?'block':'none'; }
+    updateSitesCount();
+  }
+  function updateSitesCount(){
+    if(!countS || !btnSitesDelAll) return;
+    var vis=visibleSiteRows().length;
+    countS.textContent=vis?('(' + vis + ')'):'';
+    btnSitesDelAll.textContent=vis?('Tout supprimer ('+vis+')'):'Tout supprimer';
+  }
+  if(searchS){ searchS.addEventListener('input', applySitesFilter); }
+  [fltSitesKey, fltSitesAddr].forEach(function(el){ if(el){ el.addEventListener('input', applySitesFilter); } });
+  applySitesFilter();
+  if(btnSitesExport && tblS){
+    btnSitesExport.addEventListener('click', function(){
+      var vis=visibleSiteRows(); if(!vis.length){ alert('Aucune ligne à exporter'); return; }
+      var headers=Array.prototype.map.call(tblS.querySelectorAll('thead th'), function(th){ return th.textContent.trim(); });
+      headers.pop();
+      var rows=vis.map(function(tr){
+        var tds=Array.prototype.map.call(tr.querySelectorAll('td'), function(td){ return td.textContent.trim(); });
+        tds.pop();
+        return tds;
+      });
+      downloadCSV('sites_filtres.csv', headers, rows);
+    });
+  }
+  if(btnSitesDelAll && bodyS){
+    btnSitesDelAll.addEventListener('click', function(){
+      var vis=visibleSiteRows(); if(!vis.length) return;
+      if(!confirm('Supprimer ' + vis.length + ' site(s) filtré(s) ?')) return;
+      vis.forEach(function(tr){ tr.remove(); }); reindexRows(bodyS); applySitesFilter(); buildSitesSuggestions();
+    });
+  }
+  var drS=document.getElementById('drawer-sites');
+  var drS_title=document.getElementById('dr-sites-title');
+  var drS_num=document.getElementById('dr-sites-num');
+  var drS_name=document.getElementById('dr-sites-name');
+  var drS_addr=document.getElementById('dr-sites-addr');
+  var drS_phone=document.getElementById('dr-sites-phone');
+  var drS_save=document.getElementById('dr-sites-save');
+  var drS_cancel=document.getElementById('dr-sites-cancel');
+  var modeSite='create', rowSite=null;
+
+  function openSitesDrawer(mode,tr){
+    if(!drS) return;
+    modeSite=mode; rowSite=tr||null;
+    if(drS_title){ drS_title.textContent=(mode==='create')?'Ajouter un site':'Modifier un site'; }
+    if(mode==='update' && tr){
+      drS_num.value=tr.querySelector('.s-num').textContent.trim();
+      drS_name.value=tr.querySelector('.s-name').textContent.trim();
+      drS_addr.value=tr.querySelector('.s-addr').textContent.trim();
+      drS_phone.value=tr.querySelector('.s-phone').textContent.trim();
+    }else{
+      [drS_num,drS_name,drS_addr,drS_phone].forEach(function(i){ if(i){ i.value=''; } });
+    }
+    drS.classList.add('open'); if(drS_num){ drS_num.focus(); }
+  }
+  function closeSitesDrawer(){ if(drS){ drS.classList.remove('open'); } rowSite=null; }
+
+  if(btnSitesCreate){ btnSitesCreate.addEventListener('click', function(){ openSitesDrawer('create'); }); }
+  if(drS_cancel){ drS_cancel.addEventListener('click', closeSitesDrawer); }
+  if(drS){ drS.addEventListener('click', function(e){ if(e.target===drS) closeSitesDrawer(); }); }
+  if(bodyS){
+    bodyS.addEventListener('click', function(e){
+      var tr=e.target.closest('tr'); if(!tr) return;
+      if(e.target.classList.contains('btn-site-edit')) openSitesDrawer('update',tr);
+      if(e.target.classList.contains('btn-site-del')){ tr.remove(); reindexRows(bodyS); applySitesFilter(); buildSitesSuggestions(); updateAnalytics(); }
+    });
+  }
+  if(drS_save && bodyS){
+    drS_save.addEventListener('click', function(){
+      if(!drS_num.value.trim()||!drS_name.value.trim()){ alert('Champs * obligatoires'); return; }
+      if(modeSite==='create'){
+        var tr=document.createElement('tr');
+        tr.setAttribute('data-site-number', drS_num.value.trim());
+        tr.setAttribute('data-site-name', drS_name.value.trim());
+        tr.setAttribute('data-adresse', drS_addr.value.trim());
+        var idx=bodyS.querySelectorAll('tr').length+1;
+        tr.innerHTML=
+          '<td data-label="#">'+idx+'</td>'+
+          '<td class="s-num">'+drS_num.value.trim()+'</td>'+
+          '<td class="s-name">'+drS_name.value.trim()+'</td>'+
+          '<td class="s-addr">'+(drS_addr.value.trim()||'—')+'</td>'+
+          '<td class="s-phone">'+(drS_phone.value.trim()||'—')+'</td>'+
+          '<td class="actions">'+
+            '<button class="btn btn-danger btn-site-del"  type="button">Supprimer</button>'+
+            '<button class="btn btn-danger btn-site-edit" type="button">Modifier</button>'+
+          '</td>';
+        bodyS.appendChild(tr);
+      }else if(modeSite==='update' && rowSite){
+        rowSite.setAttribute('data-site-number', drS_num.value.trim());
+        rowSite.setAttribute('data-site-name', drS_name.value.trim());
+        rowSite.setAttribute('data-adresse', drS_addr.value.trim());
+        rowSite.querySelector('.s-num').textContent=drS_num.value.trim();
+        rowSite.querySelector('.s-name').textContent=drS_name.value.trim();
+        rowSite.querySelector('.s-addr').textContent=drS_addr.value.trim()||'—';
+        rowSite.querySelector('.s-phone').textContent=drS_phone.value.trim()||'—';
+      }
+      closeSitesDrawer(); applySitesFilter(); buildSitesSuggestions();
+    });
+  }
+
+  /* ---------------- Personnes ---------------- */
+  var tblP=document.getElementById('table-personnes');
+  var bodyP=tblP ? tblP.querySelector('tbody') : null;
+  var searchP=document.getElementById('search-personnes');
+  var countP=document.getElementById('count-personnes');
+  var noP=document.getElementById('no-personnes');
+  var btnPersFilters=document.getElementById('btn-pers-filters');
+  var filtersP=document.getElementById('filters-personnes');
+  var btnPersExport=document.getElementById('btn-pers-export');
+  var btnPersDelAll=document.getElementById('btn-pers-delall');
+  var btnPersCreate=document.getElementById('btn-pers-create');
+  var fltPMat=document.getElementById('flt-pers-mat');
+  var fltPNom=document.getElementById('flt-pers-nom');
+  var fltPCin=document.getElementById('flt-pers-cin');
+  var fltPEmail=document.getElementById('flt-pers-email');
+  var dlPMat=document.getElementById('dl-pers-mat');
+  var dlPNom=document.getElementById('dl-pers-nom');
+
+  if(btnPersFilters && filtersP){ btnPersFilters.addEventListener('click', function(){ filtersP.classList.toggle('open'); }); }
+  function buildPersSuggestions(){
+    if(!bodyP || !dlPMat || !dlPNom) return;
+    var setM=new Set(), setN=new Set();
+    bodyP.querySelectorAll('tr').forEach(function(tr){
+      var m=tr.getAttribute('data-matricule')||''; if(m) setM.add(m);
+      var n=tr.getAttribute('data-nom')||''; if(n) setN.add(n);
+    });
+    dlPMat.innerHTML=Array.from(setM).sort().map(function(v){return '<option value="'+v+'"></option>';}).join('');
+    dlPNom.innerHTML=Array.from(setN).sort().map(function(v){return '<option value="'+v+'"></option>';}).join('');
+  }
+  buildPersSuggestions();
+
+  function rowMatchesPers(tr){
+    var q=norm(searchP && searchP.value); if(q && norm(tr.innerText).indexOf(q)===-1) return false;
+    var m=norm(fltPMat && fltPMat.value); if(m && norm(tr.getAttribute('data-matricule')).indexOf(m)===-1) return false;
+    var n=norm(fltPNom && fltPNom.value); if(n && norm(tr.getAttribute('data-nom')).indexOf(n)===-1) return false;
+    var c=norm(fltPCin && fltPCin.value); if(c && norm(tr.getAttribute('data-cin')).indexOf(c)===-1) return false;
+    var e=norm(fltPEmail && fltPEmail.value); if(e && norm(tr.getAttribute('data-email')).indexOf(e)===-1) return false;
+    return true;
+  }
+  function visiblePersRows(){ if(!bodyP) return []; return Array.prototype.filter.call(bodyP.querySelectorAll('tr'), function(tr){ return tr.style.display!=='none'; }); }
+  function applyPersFilter(){
+    if(!bodyP) return;
+    var visible=0;
+    bodyP.querySelectorAll('tr').forEach(function(tr){
+      var show=rowMatchesPers(tr);
+      tr.style.display=show?'':'none';
+      if(show) visible++;
+    });
+    if(noP){ noP.style.display=(visible===0)?'block':'none'; }
+    var vis=visiblePersRows().length;
+    if(countP){ countP.textContent=vis?('(' + vis + ')'):''; }
+    if(btnPersDelAll){ btnPersDelAll.textContent=vis?('Tout supprimer ('+vis+')'):'Tout supprimer'; }
+  }
+  if(searchP){ searchP.addEventListener('input', applyPersFilter); }
+  [fltPMat,fltPNom,fltPCin,fltPEmail].forEach(function(el){ if(el){ el.addEventListener('input', applyPersFilter); } });
+  applyPersFilter();
+
+  if(btnPersExport && tblP){
+    btnPersExport.addEventListener('click', function(){
+      var vis=visiblePersRows(); if(!vis.length){ alert('Aucune ligne à exporter'); return; }
+      var headers=Array.prototype.map.call(tblP.querySelectorAll('thead th'), function(th){ return th.textContent.trim(); });
+      headers.pop();
+      var rows=vis.map(function(tr){ var tds=Array.prototype.map.call(tr.querySelectorAll('td'), function(td){ return td.textContent.trim(); }); tds.pop(); return tds; });
+      downloadCSV('personnes_filtres.csv', headers, rows);
+    });
+  }
+  if(btnPersDelAll && bodyP){
+    btnPersDelAll.addEventListener('click', function(){
+      var vis=visiblePersRows(); if(!vis.length) return;
+      if(!confirm('Supprimer ' + vis.length + ' personne(s) filtrée(s) ?')) return;
+      vis.forEach(function(tr){ tr.remove(); }); reindexRows(bodyP); applyPersFilter(); buildPersSuggestions();
+    });
+  }
+  var drP=document.getElementById('drawer-pers');
+  var drP_title=document.getElementById('dr-pers-title');
+  var drP_mat=document.getElementById('dr-pers-mat');
+  var drP_nom=document.getElementById('dr-pers-nom');
+  var drP_email=document.getElementById('dr-pers-email');
+  var drP_cin=document.getElementById('dr-pers-cin');
+  var drP_phone=document.getElementById('dr-pers-phone');
+  var drP_save=document.getElementById('dr-pers-save');
+  var drP_cancel=document.getElementById('dr-pers-cancel');
+  var modePers='create', rowPers=null;
+
+  function openPersDrawer(mode,tr){
+    if(!drP) return;
+    modePers=mode; rowPers=tr||null;
+    if(drP_title){ drP_title.textContent=(mode==='create')?'Ajouter une personne':'Modifier une personne'; }
+    if(mode==='update' && tr){
+      drP_mat.value=tr.querySelector('.p-mat').textContent.trim();
+      drP_nom.value=tr.querySelector('.p-nom').textContent.trim();
+      drP_email.value=tr.querySelector('.p-email').textContent.trim();
+      drP_cin.value=tr.querySelector('.p-cin').textContent.trim();
+      drP_phone.value=tr.querySelector('.p-phone').textContent.trim();
+    }else{
+      [drP_mat,drP_nom,drP_email,drP_cin,drP_phone].forEach(function(i){ if(i){ i.value=''; } });
+    }
+    drP.classList.add('open'); if(drP_mat){ drP_mat.focus(); }
+  }
+  function closePersDrawer(){ if(drP){ drP.classList.remove('open'); } rowPers=null; }
+
+  if(btnPersCreate){ btnPersCreate.addEventListener('click', function(){ openPersDrawer('create'); }); }
+  if(drP_cancel){ drP_cancel.addEventListener('click', closePersDrawer); }
+  if(drP){ drP.addEventListener('click', function(e){ if(e.target===drP) closePersDrawer(); }); }
+  if(bodyP){
+    bodyP.addEventListener('click', function(e){
+      var tr=e.target.closest('tr'); if(!tr) return;
+      if(e.target.classList.contains('btn-pers-edit')) openPersDrawer('update',tr);
+      if(e.target.classList.contains('btn-pers-del')){ tr.remove(); reindexRows(bodyP); applyPersFilter(); buildPersSuggestions(); }
+    });
+  }
+  if(drP_save && bodyP){
+    drP_save.addEventListener('click', function(){
+      if(!drP_mat.value.trim()||!drP_nom.value.trim()){ alert('Champs * obligatoires'); return; }
+      if(modePers==='create'){
+        var tr=document.createElement('tr');
+        tr.setAttribute('data-matricule', drP_mat.value.trim());
+        tr.setAttribute('data-nom', drP_nom.value.trim());
+        tr.setAttribute('data-cin', drP_cin.value.trim());
+        tr.setAttribute('data-email', drP_email.value.trim());
+        var idx=bodyP.querySelectorAll('tr').length+1;
+        tr.innerHTML=
+          '<td data-label="#">'+idx+'</td>'+
+          '<td class="p-mat">'+drP_mat.value.trim()+'</td>'+
+          '<td class="p-nom">'+drP_nom.value.trim()+'</td>'+
+          '<td class="p-email">'+(drP_email.value.trim()||'—')+'</td>'+
+          '<td class="p-cin">'+(drP_cin.value.trim()||'—')+'</td>'+
+          '<td class="p-phone">'+(drP_phone.value.trim()||'—')+'</td>'+
+          '<td class="actions">'+
+            '<button class="btn btn-danger btn-pers-del"  type="button">Supprimer</button>'+
+            '<button class="btn btn-danger btn-pers-edit" type="button">Modifier</button>'+
+          '</td>';
+        bodyP.appendChild(tr);
+      }else if(modePers==='update' && rowPers){
+        rowPers.setAttribute('data-matricule', drP_mat.value.trim());
+        rowPers.setAttribute('data-nom', drP_nom.value.trim());
+        rowPers.setAttribute('data-cin', drP_cin.value.trim());
+        rowPers.setAttribute('data-email', drP_email.value.trim());
+        rowPers.querySelector('.p-mat').textContent=drP_mat.value.trim();
+        rowPers.querySelector('.p-nom').textContent=drP_nom.value.trim();
+        rowPers.querySelector('.p-email').textContent=drP_email.value.trim()||'—';
+        rowPers.querySelector('.p-cin').textContent=drP_cin.value.trim()||'—';
+        rowPers.querySelector('.p-phone').textContent=drP_phone.value.trim()||'—';
+      }
+      closePersDrawer(); applyPersFilter(); buildPersSuggestions();
+    });
+  }
+
+  /* ---------------- Matériels ---------------- */
+  var tblM=document.getElementById('table-materiels');
+  var bodyM=tblM ? tblM.querySelector('tbody') : null;
+  var searchM=document.getElementById('search-materiels');
+  var countM=document.getElementById('count-materiels');
+  var noM=document.getElementById('no-materiels');
+  var btnMatFilters=document.getElementById('btn-mat-filters');
+  var filtersM=document.getElementById('filters-mat');
+  var btnMatExport=document.getElementById('btn-mat-export');
+  var btnMatDelAll=document.getElementById('btn-mat-delall');
+  var btnMatCreate=document.getElementById('btn-mat-create');
+  var matTypes=[].slice.call(document.querySelectorAll('.mat-type'));
+  var fltMatSite=document.getElementById('flt-mat-site');
+  var fltMatMarque=document.getElementById('flt-mat-marque');
+  var fltMatFrom=document.getElementById('flt-mat-from');
+  var fltMatTo=document.getElementById('flt-mat-to');
+  var dlMatSites=document.getElementById('dl-mat-sites');
+  var dlMatMarques=document.getElementById('dl-mat-marques');
+
+  if(btnMatFilters && filtersM){ btnMatFilters.addEventListener('click', function(){ filtersM.classList.toggle('open'); }); }
+
+  function buildMatSuggestions(){
+    if(!bodyM || !dlMatSites || !dlMatMarques) return;
+    var setS=new Set(), setM=new Set();
+    bodyM.querySelectorAll('tr').forEach(function(tr){
+      var sn=tr.getAttribute('data-site-number')||'';
+      var sname=tr.getAttribute('data-site-name')||'';
+      var mq=tr.getAttribute('data-marque')||'';
+      if(sn) setS.add(sn);
+      if(sname) setS.add(sname);
+      if(mq) setM.add(mq);
+    });
+    dlMatSites.innerHTML=Array.from(setS).sort().map(function(v){ return '<option value="'+v+'"></option>'; }).join('');
+    dlMatMarques.innerHTML=Array.from(setM).sort().map(function(v){ return '<option value="'+v+'"></option>'; }).join('');
+  }
+  buildMatSuggestions();
+
+  function rowMatchesMat(tr){
+    var q=norm(searchM && searchM.value);
+    if(q && norm(tr.innerText).indexOf(q)===-1) return false;
+    var selected=matTypes.filter(function(c){return c.checked;}).map(function(c){return c.value;});
+    if(selected.length){
+      var t=norm(tr.getAttribute('data-type'));
+      if(selected.indexOf(t)===-1) return false;
+    }
+    var siteQ=norm(fltMatSite && fltMatSite.value);
+    if(siteQ){
+      var sn=norm(tr.getAttribute('data-site-number'));
+      var sname=norm(tr.getAttribute('data-site-name'));
+      if(sn.indexOf(siteQ)===-1 && sname.indexOf(siteQ)===-1) return false;
+    }
+    var mq=norm(fltMatMarque && fltMatMarque.value);
+    if(mq){
+      var m=norm(tr.getAttribute('data-marque'));
+      if(m.indexOf(mq)===-1) return false;
+    }
+    var dStr=tr.getAttribute('data-date');
+    if(dStr){
+      var d=parseISO(dStr);
+      if(d){
+        if(fltMatFrom && fltMatFrom.value){
+          var f=parseISO(fltMatFrom.value);
+          if(f && d < new Date(f.getFullYear(),f.getMonth(),f.getDate())) return false;
+        }
+        if(fltMatTo && fltMatTo.value){
+          var t=parseISO(fltMatTo.value);
+          if(t && d > new Date(t.getFullYear(),t.getMonth(),t.getDate(),23,59,59)) return false;
+        }
+      }
+    }
+    return true;
+  }
+  function visibleMatRows(){ if(!bodyM) return []; return Array.prototype.filter.call(bodyM.querySelectorAll('tr'), function(tr){ return tr.style.display!=='none'; }); }
+  function applyMatFilter(){
+    if(!bodyM) return;
+    var visible=0;
+    bodyM.querySelectorAll('tr').forEach(function(tr){
+      var show=rowMatchesMat(tr);
+      tr.style.display=show?'':'none';
+      if(show) visible++;
+    });
+    if(noM){ noM.style.display=(visible===0)?'block':'none'; }
+    var vis=visibleMatRows().length;
+    if(countM){ countM.textContent=vis?('(' + vis + ')'):''; }
+    if(btnMatDelAll){ btnMatDelAll.textContent=vis?('Tout supprimer ('+vis+')'):'Tout supprimer'; }
+    updateAnalytics();
+  }
+  if(searchM){ searchM.addEventListener('input', applyMatFilter); }
+  [fltMatSite,fltMatMarque,fltMatFrom,fltMatTo].forEach(function(el){ if(el){ el.addEventListener('input', applyMatFilter); } });
+  matTypes.forEach(function(c){ c.addEventListener('change', applyMatFilter); });
+  applyMatFilter();
+
+  if(btnMatExport && tblM){
+    btnMatExport.addEventListener('click', function(){
+      var vis=visibleMatRows(); if(!vis.length){ alert('Aucune ligne à exporter'); return; }
+      var headers=Array.prototype.map.call(tblM.querySelectorAll('thead th'), function(th){ return th.textContent.trim(); });
+      headers.pop();
+      var rows=vis.map(function(tr){ var tds=Array.prototype.map.call(tr.querySelectorAll('td'), function(td){ return td.textContent.trim(); }); tds.pop(); return tds; });
+      downloadCSV('materiels_filtres.csv', headers, rows);
+    });
+  }
+  if(btnMatDelAll && bodyM){
+    btnMatDelAll.addEventListener('click', function(){
+      var vis=visibleMatRows(); if(!vis.length) return;
+      if(!confirm('Supprimer ' + vis.length + ' matériel(s) filtré(s) ?')) return;
+      vis.forEach(function(tr){ tr.remove(); }); reindexRows(bodyM); applyMatFilter(); buildMatSuggestions();
+    });
+  }
+
+  var drM=document.getElementById('drawer-mat');
+  var drM_title=document.getElementById('dr-mat-title');
+  var drM_serie=document.getElementById('dr-mat-serie');
+  var drM_type=document.getElementById('dr-mat-type');
+  var drM_marque=document.getElementById('dr-mat-marque');
+  var drM_model=document.getElementById('dr-mat-model');
+  var drM_date=document.getElementById('dr-mat-date');
+  var drM_inv=document.getElementById('dr-mat-inv');
+  var drM_gar=document.getElementById('dr-mat-gar');
+  var drM_anc=document.getElementById('dr-mat-anc');
+  var drM_nom=document.getElementById('dr-mat-nom');
+  var drM_mat=document.getElementById('dr-mat-mat');
+  var drM_snum=document.getElementById('dr-mat-snum');
+  var drM_sname=document.getElementById('dr-mat-sname');
+  var drM_save=document.getElementById('dr-mat-save');
+  var drM_cancel=document.getElementById('dr-mat-cancel');
+  var modeMat='create', rowMat=null;
+
+  function openMatDrawer(mode,tr){
+    if(!drM) return;
+    modeMat=mode; rowMat=tr||null;
+    if(drM_title){ drM_title.textContent=(mode==='create')?'Ajouter un matériel':'Modifier un matériel'; }
+    if(mode==='update' && tr){
+      drM_serie.value = tr.querySelector('.m-serie').textContent.trim();
+      drM_type.value  = (tr.getAttribute('data-type')||'').toLowerCase();
+      drM_marque.value= tr.querySelector('.m-marque').textContent.trim();
+      drM_model.value = tr.querySelector('.m-model').textContent.trim();
+      drM_date.value  = tr.getAttribute('data-date') || tr.querySelector('.m-date').textContent.trim();
+      drM_inv.value   = tr.querySelector('.m-inv').textContent.trim();
+      drM_gar.value   = tr.querySelector('.m-gar').textContent.trim().replace(/^—$/,'');
+      drM_anc.value   = tr.querySelector('.m-anc').textContent.trim().replace(/^—$/,'');
+      drM_nom.value   = tr.querySelector('.m-nom').textContent.trim().replace(/^—$/,'');
+      drM_mat.value   = tr.querySelector('.m-mat').textContent.trim().replace(/^—$/,'');
+      drM_snum.value  = tr.getAttribute('data-site-number') || tr.querySelector('.m-snum').textContent.trim().replace(/^—$/,'');
+      drM_sname.value = tr.getAttribute('data-site-name')   || tr.querySelector('.m-sname').textContent.trim().replace(/^—$/,'');
+    }else{
+      [drM_serie,drM_type,drM_marque,drM_model,drM_date,drM_inv,drM_gar,drM_anc,drM_nom,drM_mat,drM_snum,drM_sname].forEach(function(i){ if(i){ i.value=''; } });
+    }
+    drM.classList.add('open'); if(drM_serie){ drM_serie.focus(); } computeAncien();
+  }
+  function closeMatDrawer(){ if(drM){ drM.classList.remove('open'); } rowMat=null; }
+  function computeAncien(){
+    if(!drM_date || !drM_anc) return;
+    var v=drM_date.value; if(!v){ drM_anc.value=''; return; }
+    var d=new Date(v), t=new Date();
+    var y=t.getFullYear()-d.getFullYear();
+    var m=t.getMonth()-d.getMonth(), dd=t.getDate()-d.getDate();
+    if(m<0 || (m===0 && dd<0)) y--;
+    drM_anc.value=(y<0?0:y)+' an'+(y>1?'s':'');
+  }
+  if(drM_date){ drM_date.addEventListener('change', computeAncien); }
+
+  if(btnMatCreate){ btnMatCreate.addEventListener('click', function(){ openMatDrawer('create'); }); }
+  if(drM_cancel){ drM_cancel.addEventListener('click', closeMatDrawer); }
+  if(drM){ drM.addEventListener('click', function(e){ if(e.target===drM) closeMatDrawer(); }); }
+
+  if(bodyM){
+    bodyM.addEventListener('click', function(e){
+      var tr=e.target.closest('tr'); if(!tr) return;
+      if(e.target.classList.contains('btn-mat-edit')) openMatDrawer('update', tr);
+      if(e.target.classList.contains('btn-mat-del')){
+        tr.remove(); reindexRows(bodyM); applyMatFilter(); buildMatSuggestions();
+      }
+    });
+  }
+
+  if(drM_save && bodyM){
+    drM_save.addEventListener('click', function(){
+      if(!drM_serie.value.trim()||!drM_type.value||!drM_marque.value.trim()||!drM_model.value.trim()||!drM_date.value||!drM_inv.value.trim()){
+        alert('Champs * obligatoires'); return;
+      }
+      var dispType=displayType(drM_type.value);
+      if(modeMat==='create'){
+        var tr=document.createElement('tr');
+        tr.setAttribute('data-type', drM_type.value.toLowerCase());
+        tr.setAttribute('data-site-number', drM_snum.value.trim());
+        tr.setAttribute('data-site-name', drM_sname.value.trim());
+        tr.setAttribute('data-marque', (drM_marque.value||'').trim().toLowerCase());
+        tr.setAttribute('data-date', drM_date.value);
+        var idx=bodyM.querySelectorAll('tr').length+1;
+        tr.innerHTML=
+          '<td data-label="#">'+idx+'</td>'+
+          '<td class="m-serie">'+drM_serie.value.trim()+'</td>'+
+          '<td class="m-type">'+dispType+'</td>'+
+          '<td class="m-marque">'+drM_marque.value.trim()+'</td>'+
+          '<td class="m-model">'+drM_model.value.trim()+'</td>'+
+          '<td class="m-date">'+drM_date.value+'</td>'+
+          '<td class="m-inv">'+drM_inv.value.trim()+'</td>'+
+          '<td class="m-gar">'+(drM_gar.value.trim()||'—')+'</td>'+
+          '<td class="m-anc">'+(drM_anc.value.trim()||'—')+'</td>'+
+          '<td class="m-nom">'+(drM_nom.value.trim()||'—')+'</td>'+
+          '<td class="m-mat">'+(drM_mat.value.trim()||'—')+'</td>'+
+          '<td class="m-snum">'+(drM_snum.value.trim()||'—')+'</td>'+
+          '<td class="m-sname">'+(drM_sname.value.trim()||'—')+'</td>'+
+          '<td class="actions">'+
+            '<button class="btn btn-danger btn-mat-del"  type="button">Supprimer</button>'+
+            '<button class="btn btn-danger btn-mat-edit" type="button">Modifier</button>'+
+          '</td>';
+        bodyM.appendChild(tr);
+      }else if(modeMat==='update' && rowMat){
+        rowMat.setAttribute('data-type', drM_type.value.toLowerCase());
+        rowMat.setAttribute('data-site-number', drM_snum.value.trim());
+        rowMat.setAttribute('data-site-name', drM_sname.value.trim());
+        rowMat.setAttribute('data-marque', (drM_marque.value||'').trim().toLowerCase());
+        rowMat.setAttribute('data-date', drM_date.value);
+        rowMat.querySelector('.m-serie').textContent=drM_serie.value.trim();
+        rowMat.querySelector('.m-type').textContent =dispType;
+        rowMat.querySelector('.m-marque').textContent=drM_marque.value.trim();
+        rowMat.querySelector('.m-model').textContent =drM_model.value.trim();
+        rowMat.querySelector('.m-date').textContent  =drM_date.value;
+        rowMat.querySelector('.m-inv').textContent   =drM_inv.value.trim();
+        rowMat.querySelector('.m-gar').textContent   =drM_gar.value.trim()||'—';
+        rowMat.querySelector('.m-anc').textContent   =drM_anc.value.trim()||'—';
+        rowMat.querySelector('.m-nom').textContent   =drM_nom.value.trim()||'—';
+        rowMat.querySelector('.m-mat').textContent   =drM_mat.value.trim()||'—';
+        rowMat.querySelector('.m-snum').textContent  =drM_snum.value.trim()||'—';
+        rowMat.querySelector('.m-sname').textContent =drM_sname.value.trim()||'—';
+      }
+      closeMatDrawer(); reindexRows(bodyM); applyMatFilter(); buildMatSuggestions();
+    });
+  }
+
+  // Reset boutons
+  document.querySelectorAll('[data-reset]').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      var tab=btn.getAttribute('data-reset');
+      if(tab==='sites'){
+        if(searchS) searchS.value='';
+        if(fltSitesKey) fltSitesKey.value='';
+        if(fltSitesAddr) fltSitesAddr.value='';
+        applySitesFilter();
+      }else if(tab==='personnes'){
+        if(searchP) searchP.value='';
+        if(fltPMat) fltPMat.value='';
+        if(fltPNom) fltPNom.value='';
+        if(fltPCin) fltPCin.value='';
+        if(fltPEmail) fltPEmail.value='';
+        applyPersFilter();
+      }else if(tab==='materiels'){
+        if(searchM) searchM.value='';
+        if(fltMatSite) fltMatSite.value='';
+        if(fltMatMarque) fltMatMarque.value='';
+        if(fltMatFrom) fltMatFrom.value='';
+        if(fltMatTo) fltMatTo.value='';
+        matTypes.forEach(function(c){ c.checked=false; });
+        applyMatFilter();
+      }
+    });
+  });
+
+  /* ---------------- Analyse (doughnut) ---------------- */
+  var chartTypes=null;
+  function getVisibleMateriels(){ return visibleMatRows(); }
+  function computeTypeCounts(){
+    var rows=getVisibleMateriels();
+    var counts=new Map();
+    rows.forEach(function(tr){
+      var t=(tr.getAttribute('data-type')||'').toLowerCase()||'autre';
+      counts.set(t,(counts.get(t)||0)+1);
+    });
+    var entries=Array.from(counts.entries()).sort(function(a,b){return b[1]-a[1];});
+    return {
+      labels: entries.map(function(e){ return displayType(e[0]); }),
+      values: entries.map(function(e){ return e[1]; })
+    };
+  }
+  function updateAnalytics(){
+    var d=computeTypeCounts();
+    var ctx=document.getElementById('chart-types')?.getContext('2d');
+    if(!ctx) return;
+    if(chartTypes){ chartTypes.destroy(); }
+    chartTypes=new Chart(ctx,{
+      type:'doughnut',
+      data:{ labels:d.labels, datasets:[{ data:d.values }] },
+      options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{position:'bottom'}} }
+    });
+  }
+
+  // أول تحديث عند الفتح
+  updateCounts();
+  updateAnalytics();
+
+  function updateCounts(){
+    updateSitesCount();
+    var visP = (document.getElementById('table-personnes')?.querySelectorAll('tbody tr')||[]);
+    var visPCount = Array.prototype.filter.call(visP, function(tr){ return tr.style.display!=='none'; }).length;
+    var countP=document.getElementById('count-personnes');
+    var btnPersDelAll=document.getElementById('btn-pers-delall');
+    if(countP){ countP.textContent=visPCount?('(' + visPCount + ')'):''; }
+    if(btnPersDelAll){ btnPersDelAll.textContent=visPCount?('Tout supprimer ('+visPCount+')'):'Tout supprimer'; }
+    var visM = (document.getElementById('table-materiels')?.querySelectorAll('tbody tr')||[]);
+    var visMCount = Array.prototype.filter.call(visM, function(tr){ return tr.style.display!=='none'; }).length;
+    var countM=document.getElementById('count-materiels');
+    var btnMatDelAll=document.getElementById('btn-mat-delall');
+    if(countM){ countM.textContent=visMCount?('(' + visMCount + ')'):''; }
+    if(btnMatDelAll){ btnMatDelAll.textContent=visMCount?('Tout supprimer ('+visMCount+')'):'Tout supprimer'; }
+  }
+
+}); // DOMContentLoaded
+  </script>
+
+  <!-- ====== PATCH: ربط زر إنشاء matériel بالـ API (فقط عند Ajouter) بدون تغيير بقية السكربت ====== -->
+  <script>
+(function(){
+  function getCookie(name){
+    var value="; "+document.cookie;
+    var parts=value.split("; "+name+"=");
+    if(parts.length===2) return parts.pop().split(";").shift();
+    return null;
+  }
+
+  var API_CREATE_URL="/api/materiels/create/";
+
+  // يبني صف الجدول من ردّ الـAPI
+  function addRowFromAPI(m){
+    var tbody=document.querySelector('#table-materiels tbody');
+    if(!tbody) return;
+    var idx=tbody.querySelectorAll('tr').length+1;
+    var tr=document.createElement('tr');
+    tr.setAttribute('data-type', (m.type||'').toLowerCase());
+    tr.setAttribute('data-site-number', (m.site && m.site.site_number) ? m.site.site_number : '');
+    tr.setAttribute('data-site-name', (m.site && m.site.site_name) ? m.site.site_name : '');
+    tr.setAttribute('data-marque', (m.marque||'').toLowerCase());
+    tr.setAttribute('data-date', m.date_achat || '');
+    tr.innerHTML =
+      '<td data-label="#">'+idx+'</td>'+
+      '<td class="m-serie" data-label="N° Série">'+(m.serie||'')+'</td>'+
+      '<td class="m-type"  data-label="Type">'+(m.type_display||m.type||'—')+'</td>'+
+      '<td class="m-marque" data-label="Marque">'+(m.marque||'')+'</td>'+
+      '<td class="m-model"  data-label="Modèle">'+(m.model||'')+'</td>'+
+      '<td class="m-date"   data-label="Date d’achat">'+(m.date_achat||'')+'</td>'+
+      '<td class="m-inv"    data-label="N° inventaire">'+(m.inventaire||'')+'</td>'+
+      '<td class="m-gar"    data-label="Garantie">'+(m.garantie||'—')+'</td>'+
+      '<td class="m-anc"    data-label="Ancienneté">'+(m.anciennete||'—')+'</td>'+
+      '<td class="m-nom"    data-label="Nom">'+(m.personne? (m.personne.nom||'') : '—')+'</td>'+
+      '<td class="m-mat"    data-label="Matricule">'+(m.personne? (m.personne.matricule||'') : '—')+'</td>'+
+      '<td class="m-snum"   data-label="N° Site">'+(m.site? (m.site.site_number||'') : '—')+'</td>'+
+      '<td class="m-sname"  data-label="Nom du Site">'+(m.site? (m.site.site_name||'') : '—')+'</td>'+
+      '<td class="actions"  data-label="Actions">'+
+        '<button class="btn btn-danger btn-mat-del"  type="button">Supprimer</button>'+
+        '<button class="btn btn-danger btn-mat-edit" type="button">Modifier</button>'+
+      '</td>';
+    tbody.appendChild(tr);
+  }
+
+  var wired=false;
+  function wireCreateOnly(){
+    if(wired) return; wired=true;
+    var saveBtn=document.getElementById('dr-mat-save');
+    if(!saveBtn) return;
+
+    saveBtn.addEventListener('click', function(e){
+      // نتحقق أننا في وضع "Ajouter" فقط (اعتمادًا على عنوان الدرج)
+      var title=(document.getElementById('dr-mat-title')?.textContent||'').toLowerCase();
+      var isCreate=title.indexOf('ajouter')!==-1; // true عند "Ajouter un matériel"
+      if(!isCreate){ return; } // دع التعديل يمر للهاندلر الأصلي
+
+      var typeEl=document.getElementById('dr-mat-type');
+      var serieEl=document.getElementById('dr-mat-serie');
+      var marqueEl=document.getElementById('dr-mat-marque');
+      var modelEl=document.getElementById('dr-mat-model');
+      var dateEl=document.getElementById('dr-mat-date');
+      var invEl=document.getElementById('dr-mat-inv');
+      var garEl=document.getElementById('dr-mat-gar');
+      var nomEl=document.getElementById('dr-mat-nom');
+      var matEl=document.getElementById('dr-mat-mat');
+      var snumEl=document.getElementById('dr-mat-snum');
+
+      // إن كانت الحقول ناقصة، نترك سكربتك الأصلي يُظهر التنبيه
+      if(!serieEl.value.trim()||!typeEl.value||!marqueEl.value.trim()||!modelEl.value.trim()||!dateEl.value||!invEl.value.trim()){
+        return;
+      }
+
+      var payload={
+        serie: serieEl.value.trim(),
+        type: String(typeEl.value).toLowerCase(),
+        marque: marqueEl.value.trim(),
+        model: modelEl.value.trim(),
+        date_achat: dateEl.value,
+        inventaire: invEl.value.trim(),
+        garantie: garEl.value.trim() || "",
+        matricule: (matEl.value.trim() || ""),
+        site_number: (snumEl.value.trim() || "")
+      };
+
+      fetch(API_CREATE_URL, {
+        method:'POST',
+        headers:{
+          'Content-Type':'application/json',
+          'X-CSRFToken': getCookie('csrftoken') || ''
+        },
+        body: JSON.stringify(payload)
+      })
+      .then(function(r){ return r.json().then(function(j){ return {status:r.status, body:j}; }); })
+      .then(function(res){
+        if(res.status===201 && res.body && res.body.ok){
+          addRowFromAPI(res.body.item);
+          // إغلاق الدرج وتحديث العدادات من وظائفك الأصلية
+          var backdrop=document.getElementById('drawer-mat');
+          if(backdrop) backdrop.classList.remove('open');
+          if(typeof reindexRows==='function'){
+            var bodyM=document.querySelector('#table-materiels tbody');
+            if(bodyM) reindexRows(bodyM);
+          }
+          if(typeof applyMatFilter==='function') applyMatFilter();
+        }else{
+          var msg=(res.body && res.body.error)?res.body.error:'Erreur création.';
+          alert(msg);
+        }
+      })
+      .catch(function(err){
+        alert('Erreur réseau: '+err);
+      });
+
+      // منع الإنشاء المحلي المكرر
+      e.stopImmediatePropagation();
+      e.preventDefault();
+    }, true); // capture=true حتى يسبق الهاندلر الأصلي
+  }
+
+  if(document.readyState==='loading'){
+    document.addEventListener('DOMContentLoaded', wireCreateOnly);
+  }else{
+    wireCreateOnly();
+  }
+})();
+  </script>
+
+  <!-- Drawers (نماذج الإدخال الجانبية) -->
+  <div id="drawer-sites" class="drawer-backdrop" aria-hidden="true">
+    <div class="drawer" role="dialog" aria-modal="true">
+      <h3 id="dr-sites-title">Ajouter un site</h3>
+      <div class="grid">
+        <input type="text" id="dr-sites-num"   placeholder="N° Site *" required>
+        <input type="text" id="dr-sites-name"  placeholder="Nom du Site *" required>
+        <input type="text" id="dr-sites-addr"  placeholder="Adresse">
+        <input type="text" id="dr-sites-phone" placeholder="Téléphone">
+      </div>
+      <div class="row-actions">
+        <button id="dr-sites-save"   class="btn btn-dark"  type="button">Enregistrer</button>
+        <button id="dr-sites-cancel" class="btn btn-danger" type="button">Annuler</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="drawer-pers" class="drawer-backdrop" aria-hidden="true">
+    <div class="drawer" role="dialog" aria-modal="true">
+      <h3 id="dr-pers-title">Ajouter une personne</h3>
+      <div class="grid">
+        <input type="text"  id="dr-pers-mat"   placeholder="Matricule *" required>
+        <input type="text"  id="dr-pers-nom"   placeholder="Nom *" required>
+        <input type="email" id="dr-pers-email" placeholder="Email">
+        <input type="text"  id="dr-pers-cin"   placeholder="CIN">
+        <input type="text"  id="dr-pers-phone" placeholder="Téléphone">
+      </div>
+      <div class="row-actions">
+        <button id="dr-pers-save"   class="btn btn-dark"  type="button">Enregistrer</button>
+        <button id="dr-pers-cancel" class="btn btn-danger" type="button">Annuler</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="drawer-mat" class="drawer-backdrop" aria-hidden="true">
+    <div class="drawer" role="dialog" aria-modal="true">
+      <h3 id="dr-mat-title">Ajouter un matériel</h3>
+      <div class="grid">
+        <input type="text" id="dr-mat-serie" placeholder="N° Série *" required>
+        <select id="dr-mat-type" required>
+          <option value="" disabled selected hidden>Type *</option>
+          <option value="pc">PC</option>
+          <option value="clavier">Clavier</option>
+          <option value="souris">Souris</option>
+          <option value="ecran">Écran</option>
+          <option value="imprimante">Imprimante</option>
+        </select>
+        <input type="text" id="dr-mat-marque" placeholder="Marque *" required>
+        <input type="text" id="dr-mat-model"  placeholder="Modèle *" required>
+        <input type="date" id="dr-mat-date"   required>
+        <input type="text" id="dr-mat-inv"    placeholder="N° inventaire *" required>
+        <input type="text" id="dr-mat-gar"    placeholder="Garantie (optionnel)">
+        <input type="text" id="dr-mat-anc"    placeholder="Ancienneté (auto)" readonly>
+        <input type="text" id="dr-mat-nom"    placeholder="Nom (optionnel)">
+        <input type="text" id="dr-mat-mat"    placeholder="Matricule (optionnel)">
+        <input type="text" id="dr-mat-snum"   placeholder="N° Site (optionnel)">
+        <input type="text" id="dr-mat-sname"  placeholder="Nom du Site (optionnel)">
+      </div>
+      <div class="row-actions">
+        <button id="dr-mat-save"   class="btn btn-dark"  type="button">Enregistrer</button>
+        <button id="dr-mat-cancel" class="btn btn-danger" type="button">Annuler</button>
+      </div>
+    </div>
+  </div>
+
+</body>
+</html>
